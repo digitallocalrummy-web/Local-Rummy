@@ -38,18 +38,19 @@ pnpm --filter @local-rummy/server build
 pnpm db:seed
 pm2 start deploy/ecosystem.config.cjs && pm2 save && pm2 startup
 
-ADMIN_BASE=/admin/ pnpm --filter @local-rummy/admin build
+(cd admin-panel && pnpm run build)
 mkdir -p /var/www/local-rummy-admin /var/www/local-rummy-client
 cp -r admin-panel/dist/* /var/www/local-rummy-admin/
 cp -r client/* /var/www/local-rummy-client/
 
 cp deploy/nginx.conf /etc/nginx/sites-available/local-rummy
+sed -i 's/ADMIN_HOST/admin.YOUR-IP-WITH-DASHES.sslip.io/; s/GAME_HOST/YOUR-IP-WITH-DASHES.sslip.io/' /etc/nginx/sites-available/local-rummy
 ln -sf /etc/nginx/sites-available/local-rummy /etc/nginx/sites-enabled/local-rummy
 rm -f /etc/nginx/sites-enabled/default
 nginx -t && systemctl reload nginx
 ```
 
-Open `http://YOUR_VPS_IP/admin` and sign in. The APK should use `EXPO_PUBLIC_API_URL=http://YOUR_VPS_IP`.
+Open `http://admin.YOUR-IP-WITH-DASHES.sslip.io` and sign in (the admin panel has its own address, separate from the game). The APK should use `EXPO_PUBLIC_API_URL=http://YOUR_VPS_IP`.
 
 **Protect the admin panel.** It already needs a sign-in, but for a second lock uncomment the `auth_basic` lines in the Nginx file and run `htpasswd -c /etc/nginx/.lr_admin yourname`.
 
@@ -67,7 +68,7 @@ After switching to HTTPS, update `CORS_ORIGINS`, rebuild the APK with the `https
 ```bash
 cd /opt/local-rummy && git pull && pnpm install
 pnpm --filter @local-rummy/server build && pm2 restart local-rummy-server   # migrations run on start
-ADMIN_BASE=/admin/ pnpm --filter @local-rummy/admin build && cp -r admin-panel/dist/* /var/www/local-rummy-admin/
+(cd admin-panel && pnpm run build) && cp -r admin-panel/dist/* /var/www/local-rummy-admin/
 ```
 
 Restarting the server ends any running deals (tables live in memory); entries already taken are not refunded
