@@ -9,7 +9,7 @@
     "apk": {
       "distribution": "internal",
       "android": { "buildType": "apk" },
-      "env": { "EXPO_PUBLIC_API_URL": "http://YOUR_VPS_IP" }
+      "env": { "EXPO_PUBLIC_API_URL": "https://189-72-190-2.sslip.io" }
     },
     "production": {
       "android": { "buildType": "app-bundle" },
