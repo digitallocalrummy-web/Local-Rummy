@@ -6,8 +6,14 @@ const SERVER_KEY = 'lr-admin-server';
  * Where the game server is. Empty = same address as this page (local dev, or Nginx on the VPS).
  * On a hosted copy (e.g. Vercel) staff enter it on the sign-in page, or open the page with ?server=https://…
  */
+/** Only a copy hosted away from the game server (e.g. on Vercel) needs a server address. */
+export const needsServerAddress = () => {
+  try { return window.location.hostname.endsWith('.vercel.app'); } catch { return false; }
+};
+
 export const serverStore = {
   get: (): string => {
+    if (!needsServerAddress()) return import.meta.env.VITE_API_URL ?? '';
     try { return localStorage.getItem(SERVER_KEY) ?? import.meta.env.VITE_API_URL ?? ''; } catch { return import.meta.env.VITE_API_URL ?? ''; }
   },
   set: (url: string) => {
