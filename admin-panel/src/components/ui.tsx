@@ -1,3 +1,4 @@
+import { serverStore } from '../api';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
@@ -54,7 +55,7 @@ export function Avatar({ name, color, size = 30, ring, emoji, photo }: { name: s
   return (
     <span className={cx('inline-flex flex-none items-center justify-center overflow-hidden rounded-full font-extrabold text-white', ring && 'border-2 border-gold')}
       style={{ width: size, height: size, background: color, fontSize: Math.round(size * (emoji && !photo ? 0.55 : 0.36)) }}>
-      {photo ? <img src={(import.meta.env.VITE_API_URL ?? '') + photo} alt="" className="h-full w-full object-cover" /> : emoji ?? ini}
+      {photo ? <img src={serverStore.get() + photo} alt="" className="h-full w-full object-cover" /> : emoji ?? ini}
     </span>
   );
 }

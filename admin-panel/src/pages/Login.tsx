@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Navigate, useNavigate } from 'react-router';
+import { serverStore } from '../api';
 import { useAuth } from '../auth';
 import { Crown, Toast, inputCls } from '../components/ui';
 
@@ -10,11 +11,13 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [server, setServer] = useState(serverStore.get());
   if (admin) return <Navigate to="/" replace />;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true); setError('');
-    try { await login(email, password); nav('/'); } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
+    serverStore.set(server);
+    try { await login(email, password); nav('/'); } catch (err) { setError(err instanceof TypeError ? 'Could not reach the game server. Check the server address and that the server is running.' : (err as Error).message); } finally { setBusy(false); }
   };
   return (
     <div className="flex min-h-screen flex-wrap bg-ink">
@@ -36,6 +39,11 @@ export default function Login() {
           <div>
             <h2 id="h" className="m-0 text-[28px] font-extrabold">Sign in</h2>
             <p className="mt-1.5 mb-0 text-sm text-mute">For Local Rummy staff only. Your access is set by your role.</p>
+          </div>
+          <div className="flex flex-col gap-2">
+            <label htmlFor="sv" className="text-xs font-extrabold tracking-[1px] text-soft">GAME SERVER ADDRESS</label>
+            <input id="sv" type="url" inputMode="url" placeholder="Leave empty when the server is on this computer" value={server} onChange={(e) => setServer(e.target.value)} className={inputCls + ' h-12'} />
+            <p className="m-0 text-xs text-mute">For example https://xxxx.trycloudflare.com or https://api.yourdomain.com</p>
           </div>
           <div className="flex flex-col gap-2"><label htmlFor="em" className="text-xs font-extrabold tracking-[1px] text-soft">WORK EMAIL</label><input id="em" type="email" required autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls + ' h-12'} /></div>
           <div className="flex flex-col gap-2"><label htmlFor="pw" className="text-xs font-extrabold tracking-[1px] text-soft">PASSWORD</label><input id="pw" type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} className={inputCls + ' h-12'} /></div>

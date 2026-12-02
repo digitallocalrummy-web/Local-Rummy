@@ -1,6 +1,26 @@
 /** Small fetch wrapper for the admin API. The token lives in localStorage on this browser only. */
-const BASE = import.meta.env.VITE_API_URL ?? '';
 const KEY = 'lr-admin-token';
+const SERVER_KEY = 'lr-admin-server';
+
+/**
+ * Where the game server is. Empty = same address as this page (local dev, or Nginx on the VPS).
+ * On a hosted copy (e.g. Vercel) staff enter it on the sign-in page, or open the page with ?server=https://…
+ */
+export const serverStore = {
+  get: (): string => {
+    try { return localStorage.getItem(SERVER_KEY) ?? import.meta.env.VITE_API_URL ?? ''; } catch { return import.meta.env.VITE_API_URL ?? ''; }
+  },
+  set: (url: string) => {
+    const clean = url.trim().replace(/\/+$/, '');
+    try { if (clean) localStorage.setItem(SERVER_KEY, clean); else localStorage.removeItem(SERVER_KEY); } catch { /* private mode */ }
+  },
+};
+// ?server=https://… in the address bar sets it once
+try {
+  const q = new URLSearchParams(window.location.search).get('server');
+  if (q) { serverStore.set(q); window.history.replaceState(null, '', window.location.pathname); }
+} catch { /* ignore */ }
+
 
 export const tokenStore = {
   get: () => { try { return localStorage.getItem(KEY); } catch { return null; } },
@@ -13,7 +33,7 @@ export class ApiError extends Error {
 
 export async function api<T = any>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const token = tokenStore.get();
-  const res = await fetch(BASE + path, {
+  const res = await fetch(serverStore.get() + path, {
     method: init.method ?? (init.body ? 'POST' : 'GET'),
     headers: { ...(init.body !== undefined ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: init.body !== undefined ? JSON.stringify(init.body) : undefined,

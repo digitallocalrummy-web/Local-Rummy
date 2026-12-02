@@ -14,6 +14,8 @@ const schema = z.object({
   JWT_SECRET: z.string().min(8).default(devDefault('dev-only-player-secret') as string),
   ADMIN_JWT_SECRET: z.string().min(8).default(devDefault('dev-only-admin-secret') as string),
   CORS_ORIGINS: z.string().default('http://localhost:5173'),
+  /** Hosted copies of the admin panel (added to CORS_ORIGINS). Admin calls use a bearer token, not cookies. */
+  ADMIN_ORIGINS: z.string().default('https://*.vercel.app'),
   SEED_ADMIN_EMAIL: z.string().email().optional().default(devDefault('admin@localrummy.app') as string),
   SEED_ADMIN_PASSWORD: z.string().min(8).optional().default(devDefault('change-me-now') as string),
   NODE_ENV: z.string().default('development'),
