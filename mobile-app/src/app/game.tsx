@@ -48,7 +48,7 @@ const ROW_TOP = POS.handY;
  * Hand positions in stage units (left edge of each card). `groupOf[i]` is the group of card i;
  * a new group starts a little gap to the right so groups read as separate blocks.
  */
-function handXs(n: number, groupOf: number[] | null, maxStep = 36, gap = 10) {
+function handXs(n: number, groupOf: number[] | null, maxStep = 44, gap = 10) {
   // each group is a tight fan; the next group starts after the last card of the previous one,
   // fully visible, plus a small gap (so finished sequences stand apart)
   let breaks = 0;
@@ -57,9 +57,9 @@ function handXs(n: number, groupOf: number[] | null, maxStep = 36, gap = 10) {
   const fixed = (breaks + 1) * HAND_W + breaks * gap;
   let step = inner ? Math.min(maxStep, (HAND_AREA - fixed) / inner) : maxStep;
   let jump = HAND_W + gap;
-  if (step < 16) {
+  if (step < 22) {
     // too many groups to show every last card whole: squeeze the jumps too
-    step = 16;
+    step = 22;
     jump = Math.max(step + 4, (HAND_AREA - HAND_W - inner * step) / Math.max(1, breaks));
   }
   const total = inner * step + breaks * jump + HAND_W;
@@ -482,7 +482,7 @@ export default function GameScreen() {
       })}
 
       {/* status line between the players and the piles */}
-      <View pointerEvents="none" accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 0, right: 0, top: st.y(111), alignItems: 'center' }}>
+      <View pointerEvents="none" accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 0, right: 0, top: st.y(104), alignItems: 'center' }}>
         <Text numberOfLines={1} style={{ overflow: 'hidden', maxWidth: z(420), paddingHorizontal: z(12), paddingVertical: z(2), borderRadius: z(10), backgroundColor: hot || myTurn ? 'rgba(0,0,0,0.45)' : 'rgba(0,0,0,0.28)', fontFamily: fonts.uiBold, fontSize: z(10.5), color: myTurn ? C.yellow : '#E9F5EC' }}>
           {hintOn && declareHint && myTurn ? `${declareHint.ok ? '✓' : '✗'} ${declareHint.text}` : status}
         </Text>

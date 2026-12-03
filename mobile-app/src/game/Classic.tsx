@@ -28,15 +28,15 @@ export const C = {
 
 /** Where things sit (stage units). */
 export const POS = {
-  deck: { x: 346, y: 142 },
-  finish: { x: 452, y: 142 },
-  open: { x: 556, y: 142 },
-  pileW: 58,
-  handY: 240,
-  handW: 78,
-  handX0: 112,
-  handArea: 736,
-  labelY: 358,
+  deck: { x: 340, y: 132 },
+  finish: { x: 449, y: 132 },
+  open: { x: 558, y: 132 },
+  pileW: 64,
+  handY: 232,
+  handW: 92,
+  handX0: 84,
+  handArea: 792,
+  labelY: 363,
   me: { x: 480, y: 398 },
 };
 
@@ -116,11 +116,11 @@ export const Icons = { Menu, FileText, RefreshCw, Lightbulb, MessageSquare, Chev
 /** Seat centres for 1–9 opponents along the top of the oval. */
 export function classicSeats(n: number): { x: number; y: number }[] {
   const arc = (k: number) => {
-    if (k === 1) return [{ x: 480, y: 70 }];
+    if (k === 1) return [{ x: 480, y: 62 }];
     return Array.from({ length: k }, (_, i) => {
       const x = 170 + (620 * i) / (k - 1);
       const t = (x - 480) / 310;
-      return { x, y: 70 + 26 * t * t };
+      return { x, y: 62 + 26 * t * t };
     });
   };
   if (n <= 6) return arc(n);
