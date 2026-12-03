@@ -9,7 +9,7 @@ export type Config = {
   modes: Record<'points' | 'pool' | 'deals', { enabled: boolean; maxPlayers: number; entries: number[] }>;
   turnSeconds: number; autoDropAfter: number; drops: { first: number; middle: number; full: number };
   printedJokers: boolean; quickChat: boolean; maintenance: boolean; minAppVersion: string;
-  bonus: { day1: number; multipliers: number[] }; refill: number; welcome: number; botFillSeconds: number; friendsTables: boolean; reconnectGraceSeconds?: number;
+  bonus: { day1: number; multipliers: number[] }; refill: number; welcome: number; botFillSeconds: number; friendsTables: boolean; reconnectGraceSeconds?: number; botLevel?: 'easy' | 'hard';
 };
 
 const MODES = [
@@ -123,6 +123,14 @@ export default function GameSetup() {
             </div>
           ))}
           {rule('Hold a seat when a player disconnects', 'Their turn waits this long for them to come back, then plays automatically', <Stepper label="reconnect grace" value={d.reconnectGraceSeconds ?? 45} min={0} max={180} step={15} suffix="s" onChange={(v) => c.edit((x) => { x.reconnectGraceSeconds = v; })} />)}
+          {rule('AI player strength', 'Hard: plays to declare fast, picks useful open cards, avoids feeding you, drops hopeless hands', (
+            <div role="radiogroup" aria-label="AI player strength" className="flex overflow-hidden rounded-lg border border-line">
+              {(['easy', 'hard'] as const).map((lv) => (
+                <button key={lv} type="button" role="radio" aria-checked={(d.botLevel ?? 'hard') === lv} onClick={() => c.edit((x) => { x.botLevel = lv; })}
+                  className={`h-9 px-4 text-xs font-extrabold tracking-[1px] ${(d.botLevel ?? 'hard') === lv ? 'bg-gold text-[#1A1406]' : 'text-soft hover:bg-white/5'}`}>{lv.toUpperCase()}</button>
+              ))}
+            </div>
+          ))}
           {rule('Bots fill empty seats after', 'Seconds to wait for real players', <Stepper label="bot wait" value={d.botFillSeconds} min={0} max={120} step={1} suffix="s" onChange={(v) => c.edit((x) => { x.botFillSeconds = v; })} />)}
           {rule('Printed jokers in the deck', 'One per deck, used as wild cards', <Switch label="Printed jokers" on={d.printedJokers} onChange={(v) => c.edit((x) => { x.printedJokers = v; })} />)}
           {rule('Play with Friends tables', 'Players can create a private table and share a 4-digit code', <Switch label="Play with Friends tables" on={d.friendsTables} onChange={(v) => c.edit((x) => { x.friendsTables = v; })} />)}

@@ -4,7 +4,7 @@
  */
 import { randomInt } from 'node:crypto';
 import {
-  arrange, bestDiscard, botWantsOpenCard, buildShoe, checkDeclaration, decksFor, hasPureSequence, label, shuffle, sortHand,
+  arrange, bestDiscard, botWantsOpenCard, hardDiscard, hardWantsDrop, hardWantsOpen, buildShoe, checkDeclaration, decksFor, hasPureSequence, label, shuffle, sortHand,
   type Card, type Rank,
 } from '@local-rummy/rummy';
 import type { GameConfig, ModeId } from '../config';
@@ -35,6 +35,10 @@ export interface Seat {
   connected: boolean;
   /** When this player's connection dropped (ms); cleared when they come back. */
   awaySince?: number;
+  /** Cards this player took from the open pile (hard bots avoid feeding them). */
+  openPicks?: Card[];
+  /** Turns this player has started in this deal. */
+  turnsTaken?: number;
   escrow: number;
 }
 
@@ -212,6 +216,7 @@ export class Table {
     this.hooks.onEvent(this, { type: 'turn', seat: idx, deadline: this.deadline });
     this.hooks.onChange(this);
     this.clearTurnTimer();
+    s.turnsTaken = (s.turnsTaken ?? 0) + 1;
     if (s.kind === 'bot') this.later(550 + randomInt(0, 650), () => this.botPlay(idx));
     else if (this.deadline) this.armTurnTimer(idx);
   }
@@ -270,6 +275,7 @@ export class Table {
     } else card = this.drawFromDeck();
     s.hand.push(card);
     s.drawn = true;
+    if (from === 'open') (s.openPicks ??= []).push(card);
     this.touch();
     // others only learn which card was taken from the open pile
     this.hooks.onEvent(this, { type: 'drew', seat: idx, from, card: from === 'open' ? card : undefined });
@@ -372,11 +378,18 @@ export class Table {
   private botPlay(idx: number) {
     if (this.turn !== idx || this.phase !== 'playing') return;
     const s = this.seats[idx];
+    const hard = (this.cfg.botLevel ?? 'hard') === 'hard';
     const top = this.pile[this.pile.length - 1]?.card ?? null;
-    this.draw(idx, botWantsOpenCard(s.hand, top, this.wildRank) ? 'open' : 'deck');
+    // hard bots give up a hopeless opening hand instead of losing the full 80
+    if (hard && s.turnsTaken === 1 && this.active.length > 2 && hardWantsDrop(s.hand, this.wildRank)) { this.drop(idx); return; }
+    const takeOpen = hard ? hardWantsOpen(s.hand, top, this.wildRank) : botWantsOpenCard(s.hand, top, this.wildRank);
+    this.draw(idx, takeOpen ? 'open' : 'deck');
     this.later(300 + randomInt(0, 400), () => {
       if (this.turn !== idx || this.phase !== 'playing') return;
-      const { card } = bestDiscard(s.hand, this.wildRank);
+      // the next player's open-pile pickups show what they collect
+      let next = null as Seat | null;
+      for (let k = 1; k < this.size && !next; k++) { const o = this.seats[(idx + k) % this.size]; if (o.status === 'playing') next = o; }
+      const card = hard ? hardDiscard(s.hand, this.wildRank, next?.openPicks ?? []) : bestDiscard(s.hand, this.wildRank).card;
       const rest = s.hand.filter((c) => c.id !== card.id);
       if (arrange(rest, this.wildRank).valid) this.declare(idx, card.id);
       else this.discard(idx, card.id);

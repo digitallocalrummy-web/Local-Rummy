@@ -100,7 +100,7 @@ export default function GameScreen() {
   // GROUP: the player's card groups (ids); null = one plain row
   const [groups, setGroups] = useState<string[][] | null>(null);
   // AUTO SORT: keep the hand grouped into the best melds as cards come and go
-  const [autoSort, setAutoSort] = useState(true);
+  const [autoSort, setAutoSort] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [hintOn, setHintOn] = useState(true);
   const [dropOpen, setDropOpen] = useState(false);
