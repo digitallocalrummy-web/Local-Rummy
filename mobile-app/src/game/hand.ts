@@ -84,13 +84,15 @@ export interface Segment { ids: string[]; kind: GroupKind | null }
  * Without groups (plain row), any run of 3+ neighbouring cards that makes a valid meld becomes
  * its own block, so a sequence "drops down" as soon as the player lines it up.
  */
-export function segmentHand(groups: string[][] | null, order: string[], byId: Map<string, Card>, wildRank: string | null): Segment[] {
+export function segmentHand(groups: string[][] | null, order: string[], byId: Map<string, Card>, wildRank: string | null, autoDetect = false): Segment[] {
   const w = (wildRank ?? null) as Rank | null;
   const kindOf = (ids: string[]) => {
     const cards = ids.map((id) => byId.get(id)).filter(Boolean) as unknown as RCard[];
     return cards.length >= 3 ? (classifyGroup(cards, w) as GroupKind | null) : null;
   };
   if (groups) return groups.map((ids) => ({ ids, kind: kindOf(ids) }));
+  // no groups yet: one plain row; the player makes the groups
+  if (!autoDetect) return order.length ? [{ ids: order, kind: null }] : [];
   const out: Segment[] = [];
   let loose: string[] = [];
   let i = 0;

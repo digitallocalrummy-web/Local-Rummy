@@ -186,7 +186,7 @@ export default function GameScreen() {
       if (added.length) {
         const from = lastFrom.current === 'open' ? open : deck;
         setEntering((e) => ({ ...e, ...Object.fromEntries(added.map((c) => [c.id, { from, delay: 0 }])) }));
-        setSelected(added.map((c) => c.id));
+        // (the new card isn't pre-selected: you pick the card to throw, or several to group)
       }
     }
     orderRef.current = next;
@@ -303,11 +303,11 @@ export default function GameScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handKey, selKey, wildRank, canShow]);
 
-  const groupLabels = useMemo(() => layout.blocks.map((b) => {
+  const groupLabels = useMemo(() => (!liveGroups ? [] : layout.blocks).map((b) => {
     const info = groupInfo(b.ids.map((id) => byId.get(id)).filter(Boolean) as Card[], wildRank);
     const ok = info.kind !== 'invalid';
     return { ...b, ok, text: ok ? (info.kind === 'pure' ? 'Pure Sequence' : info.kind === 'impure' ? 'Sequence' : 'Set') : '', points: info.points };
-  }), [layout.blocks, byId, wildRank]);
+  }), [layout.blocks, liveGroups, byId, wildRank]);
   // auto sort: regroup whenever the cards you hold change
   useEffect(() => {
     if (!autoSort || hand.length < 2) return;
@@ -352,8 +352,8 @@ export default function GameScreen() {
 
   const toggleSelect = useCallback((id: string) => {
     tap('light');
-    // one card at a time: tapping another card moves the selection to it
-    setSelected((sel) => (sel.includes(id) ? [] : [id]));
+    // tap to pick cards: one card → Discard / Finish, two or more → Group
+    setSelected((sel) => (sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]));
   }, [tap]);
 
   const onDrop = useCallback((id: string, finalX: number) => {
@@ -460,6 +460,17 @@ export default function GameScreen() {
   const modeTitle = mode.charAt(0) + mode.slice(1).toLowerCase();
   const selIdx = selected.length === 1 ? layout.ids.indexOf(selected[0]) : -1;
   const selPos = selIdx >= 0 ? layout.pos[selIdx] : null;
+  // where to show GROUP: over the right-most picked card
+  const multiPos = selected.length >= 2 ? layout.ids.reduce<{ x: number; y: number } | null>((acc, id, i) => (selected.includes(id) && (!acc || layout.pos[i].x > acc.x) ? layout.pos[i] : acc), null) : null;
+  const makeGroup = () => {
+    tap('light');
+    const base = liveGroups ?? [shownOrder];
+    const picked = shownOrder.filter((id) => selected.includes(id));
+    const rest = base.map((g) => g.filter((id) => !selected.includes(id))).filter((g) => g.length);
+    setAutoSort(false);
+    setGroups([picked, ...rest]);
+    setSelected([]);
+  };
   // drop costs less before you have drawn your first card
   const dropPts = mySeat && (mySeat as { drawn?: number }).drawn ? 40 : 20;
   const info = `${table.size === 1 ? 'SOLO' : `${table.size} PLAYERS`} · ${table.entry ? formatChips(table.entry) : 'FREE'}${table.jokerMode === 'closed' ? '\nCLOSED JOKER' : ''}`;
@@ -540,6 +551,16 @@ export default function GameScreen() {
           onDiscarded={onDiscarded}
         />
       ))}
+
+      {/* two or more cards picked: make them a group */}
+      {multiPos && !discardingId ? (
+        <Animated.View entering={FadeIn.duration(150)} style={{ position: 'absolute', left: multiPos.x + handW / 2 - z(40), top: multiPos.y - z(16) - z(30), width: z(80), alignItems: 'center', zIndex: 80, elevation: 30 }}>
+          <Pressable onPress={makeGroup} accessibilityRole="button" accessibilityLabel={`Group the ${selected.length} selected cards`}
+            style={({ pressed }) => ({ paddingHorizontal: z(12), height: z(24), borderRadius: z(12), backgroundColor: '#1E6FD9', borderWidth: 1, borderColor: '#fff', justifyContent: 'center', transform: [{ scale: pressed ? 0.94 : 1 }] })}>
+            <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(10.5), color: '#fff' }}>GROUP</Text>
+          </Pressable>
+        </Animated.View>
+      ) : null}
 
       {/* actions over the selected card */}
       {selPos && table.canDiscard && !discardingId ? (
