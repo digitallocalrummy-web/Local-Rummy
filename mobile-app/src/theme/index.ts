@@ -129,6 +129,7 @@ export const tableThemes: TableTheme[] = [
 export type CardBackTheme = { id: string; name: string; fill: string; deep: string };
 
 export const cardBackThemes: CardBackTheme[] = [
+  { id: 'gold', name: 'Gold', fill: '#D9A63E', deep: '#A87822' },
   { id: 'noir', name: 'Black & gold', fill: '#111010', deep: '#0A0908' },
   { id: 'ruby', name: 'Ruby', fill: '#9E1B2D', deep: '#7A1222' },
   { id: 'emerald', name: 'Emerald', fill: '#11683F', deep: '#0B4A2C' },

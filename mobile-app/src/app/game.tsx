@@ -2,18 +2,17 @@
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
-import Animated, { FadeIn, FadeInDown, FadeInUp, FadeOutUp } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInUp, FadeOutUp } from 'react-native-reanimated';
 import { AnimatedModal } from '../components/AnimatedModal';
 import { formatChips } from '../components/ChipBalance';
-import { SuitPattern } from '../components/Decor';
 import { GameButton } from '../components/GameButton';
 import { MODE_LABEL } from '../components/TableSetup';
 import { HandCard } from '../game/HandCard';
 import {
-  Banner, Deck, Felt, FlyCard, Me, OpenPile, OpponentSeat, Riffle, RightRail, SEAT_LAYOUTS, Tray, useStage, type Flight,
+  FlyCard, Riffle, useStage, type Flight,
 } from '../game/Stage';
 import { WaitingRoom } from '../game/WaitingRoom';
-import { PlayingCard } from '../components/PlayingCard';
+import { BottomBar, C, ClassicDeck, ClassicOpen, ClassicSeat, ClassicTable, classicSeats, DiscardHistory, FinishSlot, GroupLabel, Icons, POS, RoundBtn, TopBar } from '../game/Classic';
 import { declareAdvice, groupInfo, pointsLeft, segmentHand, smartGroups, type GroupKind } from '../game/hand';
 import { useLayout } from '../hooks/useLayout';
 import { initialsOf, useSession, type SeatView, type TableEvent, photoUri } from '../net/session';
@@ -40,16 +39,16 @@ function dealTimeline(size: number) {
 }
 
 /** Card width in stage units for the hand (both rows). */
-const HAND_W = 52;
-const HAND_X0 = 146, HAND_AREA = 668;
+const HAND_W = POS.handW;
+const HAND_X0 = POS.handX0, HAND_AREA = POS.handArea;
 /** Rows: your whole hand on top, finished melds shown again underneath. */
-const ROW_TOP = 268, ROW_MELDS = 350;
+const ROW_TOP = POS.handY;
 
 /**
  * Hand positions in stage units (left edge of each card). `groupOf[i]` is the group of card i;
  * a new group starts a little gap to the right so groups read as separate blocks.
  */
-function handXs(n: number, groupOf: number[] | null, maxStep = 50, gap = 14) {
+function handXs(n: number, groupOf: number[] | null, maxStep = 36, gap = 12) {
   if (!groupOf) gap = 0;
   let breaks = 0;
   if (groupOf) for (let i = 1; i < n; i++) if (groupOf[i] !== groupOf[i - 1]) breaks++;
@@ -76,18 +75,23 @@ export default function GameScreen() {
   const screen = useLayout();
   const st = useStage(screen);
   const { animations, tap, sfx } = useSettings();
-  const { table, notice, me, config, connected, draw, discard, declare, drop, leave, chat, onEvent } = useSession();
+  const { table, notice, me, config, connected, draw, discard, declare, drop, leave, chat, onEvent, refresh } = useSession();
   const z = st.z;
-  const cardW = z(66);
+  const cardW = z(POS.pileW);
   const handW = z(HAND_W);
-  const deckTL = useMemo(() => ({ x: st.x(352), y: st.y(162) }), [st.x, st.y]); // eslint-disable-line react-hooks/exhaustive-deps
-  const openTL = useMemo(() => ({ x: st.x(500) - z(2), y: st.y(162) - z(4) }), [st.x, st.y, z]); // eslint-disable-line react-hooks/exhaustive-deps
+  const deckTL = useMemo(() => ({ x: st.x(POS.deck.x), y: st.y(POS.deck.y) }), [st.x, st.y]); // eslint-disable-line react-hooks/exhaustive-deps
+  const openTL = useMemo(() => ({ x: st.x(POS.open.x), y: st.y(POS.open.y) }), [st.x, st.y, z]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // the player's own arrangement of their cards; the server only knows which cards they hold
   const [order, setOrder] = useState<string[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   // GROUP: the player's card groups (ids); null = one plain row
   const [groups, setGroups] = useState<string[][] | null>(null);
+  // AUTO SORT: keep the hand grouped into the best melds as cards come and go
+  const [autoSort, setAutoSort] = useState(true);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [hintOn, setHintOn] = useState(true);
+  const [dropOpen, setDropOpen] = useState(false);
   const [entering, setEntering] = useState<Record<string, { from: { x: number; y: number }; delay: number }>>({});
   const [discardingId, setDiscardingId] = useState<string | null>(null);
   const [declareOpen, setDeclareOpen] = useState(false);
@@ -125,14 +129,14 @@ export default function GameScreen() {
   const opps = useMemo(() => {
     if (!table) return [] as { seat: SeatView; at: { x: number; y: number } }[];
     const n = table.seats.length;
-    const layout = SEAT_LAYOUTS[Math.min(9, n - 1)] ?? [];
+    const layout = classicSeats(n - 1);
     const list: { seat: SeatView; at: { x: number; y: number } }[] = [];
     for (let k = 1; k < n; k++) list.push({ seat: table.seats[(table.you + k) % n], at: layout[k - 1] ?? { x: 415, y: 46 } });
     return list;
   }, [table]);
   const seatCentre = useCallback((idx: number) => {
     const o = opps.find((x) => x.seat.idx === idx);
-    return o ? { x: st.x(o.at.x), y: st.y(o.at.y) } : { x: st.x(76), y: st.y(366) };
+    return o ? { x: st.x(o.at.x), y: st.y(o.at.y) } : { x: st.x(POS.me.x), y: st.y(POS.me.y) };
   }, [opps, st]);
   const seatRef = useRef(seatCentre);
   useEffect(() => { seatRef.current = seatCentre; }, [seatCentre]);
@@ -247,27 +251,21 @@ export default function GameScreen() {
     return extra.length ? [...g, extra] : g;
   }, [groups, order, byId]);
   const wildRank = table?.wildRank ?? null;
-  // two rows: cards still being worked on stay up; finished melds drop to the lower row with a green border
+  // blocks under the hand: your groups, or (plain row) any neighbouring cards that make a meld
   const segments = useMemo(() => segmentHand(liveGroups, order.filter((id) => byId.has(id)), byId, wildRank), [liveGroups, order, byId, wildRank]);
   const layout = useMemo(() => {
-    // top row: every card, in your order (groups keep a small gap)
-    const ids = liveGroups ? liveGroups.flat() : order.filter((id) => byId.has(id));
-    const gof = liveGroups ? liveGroups.flatMap((g, gi) => g.map(() => gi)) : null;
+    const ids = segments.flatMap((g) => g.ids);
+    const gof = segments.flatMap((g, gi) => g.ids.map(() => gi));
     const xs = handXs(ids.length, gof);
     const pos = ids.map((_, k) => ({ x: st.x(xs[k]), y: st.y(ROW_TOP) }));
-    // bottom row: each finished sequence / set as its own block, with a green frame
-    const melds = segments.filter((g) => g.kind);
-    const flat = melds.flatMap((g) => g.ids);
-    const mx = handXs(flat.length, melds.flatMap((g, gi) => g.ids.map(() => gi)), 44, 24);
-    const blocks: { key: string; x1: number; x2: number; kind: GroupKind | null; ids: string[]; cards: { id: string; x: number }[] }[] = [];
+    const blocks: { key: string; x1: number; x2: number; kind: GroupKind | null; ids: string[] }[] = [];
     let i = 0;
-    for (const g of melds) {
-      const cards = g.ids.map((id, k) => ({ id, x: st.x(mx[i + k]) }));
-      blocks.push({ key: g.ids.join('-'), x1: cards[0].x, x2: cards[cards.length - 1].x + handW, kind: g.kind, ids: g.ids, cards });
+    for (const g of segments) {
+      blocks.push({ key: g.ids.join('-'), x1: pos[i].x, x2: pos[i + g.ids.length - 1].x + handW, kind: g.kind, ids: g.ids });
       i += g.ids.length;
     }
     return { ids, pos, blocks };
-  }, [segments, liveGroups, order, byId, st, handW]);
+  }, [segments, st, handW]);
   const shownOrder = layout.ids;
   const hand = useMemo(() => shownOrder.map((id) => byId.get(id)).filter(Boolean) as Card[], [shownOrder, byId]);
   const isWild = (c: Card) => c.rank === 'JK' || (!!wildRank && c.rank === wildRank);
@@ -293,9 +291,19 @@ export default function GameScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handKey, selKey, wildRank, canShow]);
 
-  const meldBlocks = useMemo(() => layout.blocks
-    .map((b) => ({ ...b, info: groupInfo(b.ids.map((id) => byId.get(id)).filter(Boolean) as Card[], wildRank) })),
-  [layout.blocks, byId, wildRank]);
+  const groupLabels = useMemo(() => layout.blocks.map((b) => {
+    const info = groupInfo(b.ids.map((id) => byId.get(id)).filter(Boolean) as Card[], wildRank);
+    const ok = info.kind !== 'invalid';
+    return { ...b, ok, text: ok ? (info.kind === 'pure' ? 'Pure Sequence' : info.kind === 'impure' ? 'Sequence' : 'Set') : '', points: info.points };
+  }), [layout.blocks, byId, wildRank]);
+  // auto sort: regroup whenever the cards you hold change
+  useEffect(() => {
+    if (!autoSort || hand.length < 2) return;
+    const t = setTimeout(() => setGroups(smartGroups(hand, wildRank)), 30);
+    return () => clearTimeout(t);
+    // only which cards you hold matters
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [handKey, wildRank, autoSort]);
 
   const myTurn = !!table && table.turn === table.you && table.phase === 'playing';
   const mySeat = table?.seats[table.you];
@@ -346,6 +354,7 @@ export default function GameScreen() {
     const target = ids[to];
     const after = finalX > pos[to].x;
     tap('light');
+    setAutoSort(false);
     if (liveGroups) {
       // move the card into the group it was dropped on, at that spot
       const next = liveGroups.map((g) => g.filter((x) => x !== id));
@@ -421,7 +430,6 @@ export default function GameScreen() {
   else if (table.turn < 0) status = 'Dealing cards…';
   else if (myTurn) status = table.canDraw ? 'Your turn · draw from the deck or open pile' : selected.length === 1 ? 'Tap Discard, or drag the card up onto the table' : 'Select one card to discard';
   else status = `${turnSeat?.name ?? 'Opponent'}’s turn · thinking…`;
-  const bannerWho = !dealing && turnSeat && !myTurn ? { code: turnSeat.code, color: turnSeat.color } : { code: meCode, color: me?.color ?? '#1F6B4A' };
   const hot = !dealing && !!turnSeat && !myTurn && table.phase === 'playing';
 
   // during the deal the seat counters climb as cards land
@@ -432,67 +440,70 @@ export default function GameScreen() {
     return Math.max(0, Math.min(13, landed));
   };
 
-  const recent = (table.recent ?? []).slice(0, -1);
   const showDeck = !(dealing && elapsed < RIFFLE_MS);
   const showJoker = !dealing || (!!tl && elapsed >= tl.jokerAt);
   const showOpen = !dealing || (!!tl && elapsed >= tl.openLand);
   const mode = MODE_LABEL[table.mode];
+  const modeTitle = mode.charAt(0) + mode.slice(1).toLowerCase();
+  const selIdx = selected.length === 1 ? layout.ids.indexOf(selected[0]) : -1;
+  const selPos = selIdx >= 0 ? layout.pos[selIdx] : null;
+  // drop costs less before you have drawn your first card
+  const dropPts = mySeat && (mySeat as { drawn?: number }).drawn ? 40 : 20;
   const info = `${table.size === 1 ? 'SOLO' : `${table.size} PLAYERS`} · ${table.entry ? formatChips(table.entry) : 'FREE'}${table.jokerMode === 'closed' ? '\nCLOSED JOKER' : ''}`;
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bgTable }}>
-      <SuitPattern color="#13110e" color2="#0f0d0b" background={colors.bgTable} />
-      <Felt st={st} />
+    <View style={{ flex: 1, backgroundColor: C.room }}>
+      <ClassicTable st={st} />
+      <TopBar st={st} id={table.privateCode ? (table.official ? `LR-${table.privateCode}` : table.privateCode) : `#${table.id.slice(-8).toUpperCase()}`} mode={`${modeTitle} Rummy`} value={table.entry ? `Value: ${formatChips(table.entry)}` : 'Free table'} />
+      <RoundBtn st={st} x={74} y={26} label="Menu: leave or drop" onPress={() => setLeaveOpen(true)}><Icons.Menu size={z(18)} color="#fff" /></RoundBtn>
+      <RoundBtn st={st} x={114} y={26} label="Table info" onPress={() => flash(`${mode} · ${info.replace('\n', ' · ')}${table.wild ? ` · wild ${wildLabel}` : ''}`, 3500)}><Icons.FileText size={z(17)} color="#fff" /></RoundBtn>
+      <RoundBtn st={st} x={886} y={26} label="Refresh the table" onPress={() => { tap(); refresh(); }}><Icons.RefreshCw size={z(17)} color="#fff" /></RoundBtn>
+      <RoundBtn st={st} x={886} y={150} size={32} label={hintOn ? 'Hide declare hint' : 'Show declare hint'} active={hintOn} onPress={() => { tap(); setHintOn((v) => !v); }}><Icons.Lightbulb size={z(16)} color="#fff" /></RoundBtn>
+      <RoundBtn st={st} x={886} y={198} size={32} label="Quick chat" onPress={() => setEmoteOpen(true)}><Icons.MessageSquare size={z(16)} color="#fff" /></RoundBtn>
 
       {opps.map(({ seat, at }) => {
         const active = seat.idx === table.turn && table.phase === 'playing' && !dealing;
         const dealt = dealtTo(seat.idx);
         return (
-          <OpponentSeat key={seat.idx} st={st} at={at} seat={seat} cards={dealt ?? seat.cards} active={active}
-            status={seatStatus(seat, active)} turnSeconds={active && table.deadline ? config?.turnSeconds ?? 30 : undefined} />
+          <ClassicSeat key={seat.idx} st={st} at={at} seat={seat} cards={dealt ?? seat.cards} active={active}
+            status={!seat.connected || seat.status === 'invalid' ? seatStatus(seat, active) : ''} turnSeconds={active && table.deadline ? config?.turnSeconds ?? 30 : undefined} />
         );
       })}
 
-      <Tray st={st} recent={recent} seats={table.seats} />
-      <Banner st={st} text={status} who={bannerWho} hot={hot} />
+      {/* status line between the players and the piles */}
+      <View pointerEvents="none" accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 0, right: 0, top: st.y(111), alignItems: 'center' }}>
+        <Text numberOfLines={1} style={{ overflow: 'hidden', maxWidth: z(420), paddingHorizontal: z(12), paddingVertical: z(2), borderRadius: z(10), backgroundColor: hot || myTurn ? 'rgba(0,0,0,0.45)' : 'rgba(0,0,0,0.28)', fontFamily: fonts.uiBold, fontSize: z(10.5), color: myTurn ? C.yellow : '#E9F5EC' }}>
+          {hintOn && declareHint && myTurn ? `${declareHint.ok ? '✓' : '✗'} ${declareHint.text}` : status}
+        </Text>
+      </View>
+
       {table.phase === 'waiting' && !table.privateCode ? (
-        <View pointerEvents="none" style={{ position: 'absolute', left: st.x(352), top: st.y(170), width: z(214), alignItems: 'center', gap: z(8) }}>
-          <ActivityIndicator color={colors.gold} />
-          <Text style={{ fontFamily: fonts.uiBold, fontSize: z(11), color: '#CFE3D6' }}>AI players fill the empty seats soon</Text>
+        <View pointerEvents="none" style={{ position: 'absolute', left: st.x(352), top: st.y(170), width: z(256), alignItems: 'center', gap: z(8) }}>
+          <ActivityIndicator color="#fff" />
+          <Text style={{ fontFamily: fonts.uiBold, fontSize: z(11), color: '#E9F5EC' }}>AI players fill the empty seats soon</Text>
         </View>
       ) : (<>
-      <Deck st={st} joker={table.wild} closed={!!table.jokerLocked && table.phase === 'playing'} showJoker={showJoker} showDeck={showDeck} can={canDraw} onDraw={() => doDraw('deck')} />
-      <OpenPile st={st} card={showOpen ? table.open?.card ?? null : null} wild={!!table.open && isWild(table.open.card)} can={canDraw && !!table.open} onDraw={() => doDraw('open')} />
+      <ClassicDeck st={st} joker={table.wild} closed={!!table.jokerLocked && table.phase === 'playing'} showJoker={showJoker} showDeck={showDeck} can={canDraw} onDraw={() => doDraw('deck')} />
+      <FinishSlot st={st} can={!!table.canDiscard && !busy} hint={declareHint} onPress={() => { if (!table.canDiscard) { flash('Draw a card first, then finish.'); return; } setDeclareOpen(true); }} />
+      <ClassicOpen st={st} card={showOpen ? table.open?.card ?? null : null} wild={!!table.open && isWild(table.open.card)} can={canDraw && !!table.open} onDraw={() => doDraw('open')} onHistory={() => { tap(); setHistoryOpen((v) => !v); }} />
       </>)}
+      {historyOpen ? <DiscardHistory st={st} recent={table.recent ?? []} seats={table.seats} onClose={() => setHistoryOpen(false)} /> : null}
 
-      <Me st={st} name={meName} initials={meCode} color={me?.color ?? '#1F6B4A'} chips={formatChips(me?.chips ?? 0)} avatar={me?.avatar ?? null} photo={photoUri(me?.photoUrl)}
-        turnSeconds={myTurn && table.deadline && !dealing ? config?.turnSeconds ?? 30 : undefined} />
+      <BottomBar st={st} modeName={modeTitle} value={table.entry ? formatChips(table.entry) : 'Free'} chips={formatChips(me?.chips ?? 0)}
+        score={myPoints == null || dealing || hand.length < 13 ? '–' : String(myPoints)}
+        me={{ name: meName, initials: meCode, color: me?.color ?? '#1F6B4A', avatar: me?.avatar ?? null, photo: photoUri(me?.photoUrl), turnSeconds: myTurn && table.deadline && !dealing ? config?.turnSeconds ?? 30 : undefined }}
+        dropLabel={table.entry ? `${dropPts} pts` : `${dropPts} pts`} canDrop={table.phase === 'playing' && !out && table.size > 1 && !dealing}
+        onDrop={() => setDropOpen(true)}
+        autoSort={autoSort} onAutoSort={() => { tap(); setAutoSort((v) => { if (!v) setGroups(smartGroups(hand, wildRank)); return !v; }); }} />
       {bubble ? (
         <Animated.View entering={FadeInUp.springify()} exiting={FadeOutUp} pointerEvents="none"
-          style={{ position: 'absolute', left: st.x(30), top: st.y(262), paddingHorizontal: z(12), paddingVertical: z(6), borderRadius: z(14), backgroundColor: colors.goldBright }}>
-          <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(12), color: colors.goldInk }}>{bubble}</Text>
+          style={{ position: 'absolute', left: st.x(POS.me.x + 40), top: st.y(330), paddingHorizontal: z(12), paddingVertical: z(6), borderRadius: z(14), backgroundColor: '#fff' }}>
+          <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(12), color: '#222' }}>{bubble}</Text>
         </Animated.View>
       ) : null}
 
-      {/* finished melds, shown again in the row below: green glowing frame, cards, tick badge */}
-      {meldBlocks.map((g) => (
-        <Animated.View key={g.key} entering={animations ? FadeInDown.duration(260) : undefined} pointerEvents="none"
-          accessibilityLabel={`${g.info.label}: ${g.ids.map((id) => byId.get(id)).filter(Boolean).map((c) => label(c as Card)).join(', ')}`}
-          style={{ position: 'absolute', left: g.x1 - z(4), top: st.y(ROW_MELDS) - z(4), width: g.x2 - g.x1 + z(8), height: handW * 1.45 + z(8) }}>
-          <View style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, borderRadius: z(9), borderWidth: z(2.5), borderColor: '#5BEA8F', backgroundColor: 'rgba(91,234,143,0.10)',
-            shadowColor: '#5BEA8F', shadowOpacity: 0.95, shadowRadius: z(9), shadowOffset: { width: 0, height: 0 } }} />
-          {g.cards.map((c, k) => {
-            const card = byId.get(c.id);
-            return card ? <PlayingCard key={c.id} card={card} width={handW} wild={isWild(card)} style={{ position: 'absolute', left: c.x - g.x1 + z(4), top: z(4), zIndex: k }} /> : null;
-          })}
-          <View style={{ position: 'absolute', left: 0, right: 0, bottom: -z(9), alignItems: 'center', zIndex: 40 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: z(4), paddingHorizontal: z(7), height: z(16), borderRadius: z(8), backgroundColor: '#13853F', borderWidth: 1, borderColor: '#9BF2C0' }}>
-              <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(9), color: '#fff' }}>✓</Text>
-              <Text numberOfLines={1} style={{ fontFamily: fonts.uiHeavy, fontSize: z(8), letterSpacing: z(0.5), color: '#FFE08A' }}>{g.info.label.toUpperCase()}</Text>
-            </View>
-          </View>
-        </Animated.View>
-      ))}
+      {/* labels under each group: ✓ Pure Sequence / Sequence / Set, or a red ✗ */}
+      {!dealing && groupLabels.map((g) => <GroupLabel key={`l${g.key}`} st={st} x1={g.x1} x2={g.x2} ok={g.ok} text={g.text} points={g.points} />)}
 
       {hand.map((card, i) => (
         <HandCard
@@ -502,7 +513,7 @@ export default function GameScreen() {
           x={layout.pos[i]?.x ?? st.x(150)}
           y={layout.pos[i]?.y ?? st.y(ROW_TOP)}
           width={handW}
-          lift={z(18)}
+          lift={z(16)}
           selected={selected.includes(card.id)}
           wild={isWild(card)}
           from={entering[card.id]?.from}
@@ -517,22 +528,19 @@ export default function GameScreen() {
         />
       ))}
 
-      <RightRail
-        st={st}
-        modeName={mode}
-        info={info}
-        pointsLabel="POINTS LEFT"
-        points={myPoints == null || dealing || hand.length < 13 ? '–' : String(myPoints)}
-        canDiscard={canDiscard}
-        canDeclare={!!table.canDiscard && !busy}
-        declareHint={declareHint}
-        onEmote={() => setEmoteOpen(true)}
-        onLeave={() => setLeaveOpen(true)}
-        onSort={() => { tap(); setGroups(null); setOrder(sortCards(hand).map((c) => c.id)); }}
-        onGroup={() => { tap(); setGroups(smartGroups(hand, wildRank)); }}
-        onDiscard={() => { if (canDiscard) setDiscardingId(selected[0]); }}
-        onDeclare={() => setDeclareOpen(true)}
-      />
+      {/* actions over the selected card */}
+      {selPos && table.canDiscard && !discardingId ? (
+        <Animated.View entering={FadeIn.duration(150)} style={{ position: 'absolute', left: selPos.x + handW / 2 - z(64), top: selPos.y - z(16) - z(30), width: z(128), flexDirection: 'row', justifyContent: 'center', gap: z(6), zIndex: 80, elevation: 30 }}>
+          <Pressable onPress={() => { if (canDiscard) setDiscardingId(selected[0]); }} accessibilityRole="button" accessibilityLabel="Discard the selected card"
+            style={({ pressed }) => ({ paddingHorizontal: z(10), height: z(24), borderRadius: z(12), backgroundColor: '#E8452C', borderWidth: 1, borderColor: '#fff', justifyContent: 'center', transform: [{ scale: pressed ? 0.94 : 1 }] })}>
+            <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(10.5), color: '#fff' }}>DISCARD</Text>
+          </Pressable>
+          <Pressable onPress={() => setDeclareOpen(true)} accessibilityRole="button" accessibilityLabel="Finish: declare with this card"
+            style={({ pressed }) => ({ paddingHorizontal: z(10), height: z(24), borderRadius: z(12), backgroundColor: declareHint?.ok ? '#2BB34A' : '#3A3A55', borderWidth: 1, borderColor: '#fff', justifyContent: 'center', transform: [{ scale: pressed ? 0.94 : 1 }] })}>
+            <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(10.5), color: '#fff' }}>FINISH</Text>
+          </Pressable>
+        </Animated.View>
+      ) : null}
 
       {dealing && elapsed < RIFFLE_MS ? <Riffle st={st} ms={RIFFLE_MS} /> : null}
       {dealFlights.map((f) => <FlyCard key={f.id} f={f} w={z(62)} />)}
@@ -576,6 +584,16 @@ export default function GameScreen() {
             <GameButton s={st.k} variant="outline" label="Drop, keep watching" style={{ flex: 1.3 }} onPress={async () => { setLeaveOpen(false); const r = await drop(); if (!r.ok) flash(r.error ?? 'Could not drop'); }} />
           ) : null}
           <GameButton s={st.k} variant="danger" label="Leave" style={{ flex: 1 }} onPress={exit} />
+        </View>
+      </AnimatedModal>
+
+      <AnimatedModal visible={dropOpen} title="DROP THIS DEAL?" onClose={() => setDropOpen(false)} width={440}>
+        <Text style={{ fontFamily: fonts.ui, fontSize: 13 * st.k, lineHeight: 19 * st.k, color: colors.text, marginBottom: 16 * st.k }}>
+          You give up this deal and take the drop points ({dropPts} before your first draw is the usual rule; the server works out the exact amount). You keep watching the table.
+        </Text>
+        <View style={{ flexDirection: 'row', gap: 12 * st.k }}>
+          <GameButton s={st.k} variant="outline" label="Keep playing" style={{ flex: 1 }} onPress={() => setDropOpen(false)} />
+          <GameButton s={st.k} variant="danger" label="Drop" style={{ flex: 1 }} onPress={async () => { setDropOpen(false); const r = await drop(); if (!r.ok) flash(r.error ?? 'Could not drop'); }} />
         </View>
       </AnimatedModal>
 

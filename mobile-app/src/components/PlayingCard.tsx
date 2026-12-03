@@ -7,9 +7,11 @@ import { Hatch, MiniCrown, Star } from './Decor';
 
 export const CARD_RATIO = 1.45;
 /** Ink colours on the cream card face. */
-const CARD_RED = '#8A1A1A';
-const CARD_BLACK = '#161412';
-const CARD_CREAM = '#EFE6D3';
+const CARD_RED = '#D0141E';
+const CARD_BLACK = '#111111';
+const CARD_CREAM = '#FFFFFF';
+/** Wild cards get a yellow face, like most rummy apps. */
+const CARD_WILD = '#FFF59A';
 
 export const isRed = (suit: string) => suit === '♥' || suit === '♦';
 export const suitColor = (card: Pick<Card, 'rank' | 'suit'>) =>
@@ -47,6 +49,7 @@ export const PlayingCard = memo(function PlayingCard({ card, width, highlighted,
           width,
           height: h,
           borderRadius: 7 * u,
+          backgroundColor: wild && !joker ? CARD_WILD : CARD_CREAM,
           borderColor: highlighted ? colors.gold : 'rgba(80,60,30,0.35)',
           borderWidth: highlighted ? 2 : 1,
         },
@@ -64,15 +67,16 @@ export const PlayingCard = memo(function PlayingCard({ card, width, highlighted,
       ) : (
         <>
           <View style={{ position: 'absolute', left: (ten ? 3 : 6) * u, top: 4 * u, alignItems: 'center', minWidth: 22 * u }}>
-            <Text style={{ fontFamily: fonts.card, fontSize: (ten ? 21 : 24) * u, color, letterSpacing: ten ? -2 * u : 0, lineHeight: 28 * u }}>{card.rank}</Text>
-            <Text style={{ fontSize: 21 * u, color, lineHeight: 24 * u, marginTop: -1 * u }}>{card.suit}</Text>
+            <Text style={{ fontFamily: fonts.uiHeavy, fontSize: (ten ? 24 : 27) * u, color, letterSpacing: ten ? -2 * u : 0, lineHeight: 29 * u }}>{card.rank}</Text>
+            <Text style={{ fontSize: 22 * u, color, lineHeight: 24 * u, marginTop: -2 * u }}>{card.suit}</Text>
           </View>
-          <Text style={{ position: 'absolute', right: 6 * u, bottom: 3 * u, fontSize: 30 * u, color, lineHeight: 34 * u }}>{card.suit}</Text>
+          <Text style={{ position: 'absolute', right: 4 * u, bottom: 2 * u, fontSize: 36 * u, color, lineHeight: 40 * u }}>{card.suit}</Text>
         </>
       )}
       {wild && !joker ? (
-        <View style={{ position: 'absolute', left: 4 * u, bottom: 5 * u, paddingHorizontal: 3 * u, paddingVertical: 1 * u, borderRadius: 3 * u, backgroundColor: colors.joker }}>
-          <Text style={{ fontFamily: fonts.uiHeavy, fontSize: 7 * u, letterSpacing: 0.5 * u, color: '#fff' }}>WILD</Text>
+        // small joker mark on wild cards
+        <View style={{ position: 'absolute', left: 6 * u, top: 54 * u, width: 18 * u, height: 18 * u, borderRadius: 9 * u, backgroundColor: colors.joker, alignItems: 'center', justifyContent: 'center' }}>
+          <Star size={11 * u} />
         </View>
       ) : null}
     </View>
@@ -89,14 +93,21 @@ export const CardBack = memo(function CardBack({
   return (
     <View style={[styles.back, { width, height: h, borderRadius: 6 * u, padding: Math.max(2, 3 * u) }, style]}>
       <View style={{ flex: 1, borderRadius: 4 * u, borderWidth: 1, borderColor: '#E3C27A', overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: back.fill }}>
-        {back.id === 'noir' ? (
+        {back.id === 'gold' ? (
+          <>
+            <View style={{ position: 'absolute', left: 3 * u, top: 3 * u, right: 3 * u, bottom: 3 * u, borderRadius: 3 * u, borderWidth: 1.5 * u, borderColor: '#8A5A12' }} />
+            <View style={{ width: 30 * u, height: 30 * u, transform: [{ rotate: '45deg' }], borderWidth: 2 * u, borderColor: '#8A5A12', alignItems: 'center', justifyContent: 'center' }}>
+              <View style={{ width: 16 * u, height: 16 * u, backgroundColor: '#8A5A12', opacity: 0.85 }} />
+            </View>
+          </>
+        ) : back.id === 'noir' ? (
           // black back with a fine gold inner frame and a gold crown
           <>
             <View style={{ position: 'absolute', left: 3 * u, top: 3 * u, right: 3 * u, bottom: 3 * u, borderRadius: 3 * u, borderWidth: 1, borderColor: 'rgba(214,170,84,0.75)' }} />
             {showMark && width > 30 ? <MiniCrown width={24 * u} color="#D6AA54" /> : null}
           </>
         ) : <Hatch fill={back.fill} id={`hatch-${back.id}`} />}
-        {back.id !== 'noir' && showMark && width > 30 ? (
+        {back.id !== 'noir' && back.id !== 'gold' && showMark && width > 30 ? (
           <View
             style={{
               width: 26 * u, height: 26 * u, borderRadius: 13 * u, borderWidth: 1.5, borderColor: colors.gold,

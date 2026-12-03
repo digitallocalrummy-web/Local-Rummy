@@ -104,6 +104,8 @@ interface SessionValue {
   discard: (cardId: string) => Promise<Ack>;
   declare: (cardId: string) => Promise<Ack>;
   drop: () => Promise<Ack>;
+  /** Ask the server for the table again (the refresh button). */
+  refresh: () => Promise<void>;
   leave: () => Promise<Ack>;
   chat: (text: string) => Promise<Ack>;
   onEvent: (fn: (e: TableEvent) => void) => () => void;
@@ -263,6 +265,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     discard: (cardId) => emit('discard', { cardId }),
     declare: (cardId) => emit('declare', { cardId }),
     drop: () => emit('drop'),
+    refresh: async () => {
+      const r = (await emit('rejoin', {})) as Ack & { table?: TableView };
+      if (r.ok && r.table) { tableRef.current = r.table; setTable(r.table); }
+    },
     leave: async () => { const r = await emit('leave'); setTable(null); tableRef.current = null; return r; },
     chat: (text) => emit('chat', { text }),
     onEvent: (fn) => { listeners.current.add(fn); return () => { listeners.current.delete(fn); }; },
