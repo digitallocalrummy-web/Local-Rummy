@@ -76,3 +76,36 @@ export function declareAdvice(hand: Card[], selected: string[], wildRank: string
   const seqs = a.melds.filter((m) => m.type !== 'set').length;
   return { ok: false, text: pure === 0 ? 'Make a pure sequence first.' : seqs < 2 ? 'You need a second sequence.' : `${a.deadwood.length} cards are not in a group yet.` };
 }
+
+export interface Segment { ids: string[]; kind: GroupKind | null }
+
+/**
+ * Splits the hand into blocks for the two-row layout. With groups, each group is a block.
+ * Without groups (plain row), any run of 3+ neighbouring cards that makes a valid meld becomes
+ * its own block, so a sequence "drops down" as soon as the player lines it up.
+ */
+export function segmentHand(groups: string[][] | null, order: string[], byId: Map<string, Card>, wildRank: string | null): Segment[] {
+  const w = (wildRank ?? null) as Rank | null;
+  const kindOf = (ids: string[]) => {
+    const cards = ids.map((id) => byId.get(id)).filter(Boolean) as unknown as RCard[];
+    return cards.length >= 3 ? (classifyGroup(cards, w) as GroupKind | null) : null;
+  };
+  if (groups) return groups.map((ids) => ({ ids, kind: kindOf(ids) }));
+  const out: Segment[] = [];
+  let loose: string[] = [];
+  let i = 0;
+  while (i < order.length) {
+    let found = 0;
+    for (let len = Math.min(13, order.length - i); len >= 3; len--) {
+      if (kindOf(order.slice(i, i + len))) { found = len; break; }
+    }
+    if (found) {
+      if (loose.length) { out.push({ ids: loose, kind: null }); loose = []; }
+      const ids = order.slice(i, i + found);
+      out.push({ ids, kind: kindOf(ids) });
+      i += found;
+    } else { loose.push(order[i]); i++; }
+  }
+  if (loose.length) out.push({ ids: loose, kind: null });
+  return out;
+}

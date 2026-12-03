@@ -13,7 +13,7 @@ import {
   Banner, Deck, Felt, FlyCard, Me, OpenPile, OpponentSeat, Riffle, RightRail, SEAT_LAYOUTS, Tray, useStage, type Flight,
 } from '../game/Stage';
 import { WaitingRoom } from '../game/WaitingRoom';
-import { declareAdvice, groupInfo, pointsLeft, smartGroups, type GroupKind } from '../game/hand';
+import { declareAdvice, groupInfo, pointsLeft, segmentHand, smartGroups, type GroupKind } from '../game/hand';
 import { useLayout } from '../hooks/useLayout';
 import { initialsOf, useSession, type SeatView, type TableEvent, photoUri } from '../net/session';
 import { useSettings } from '../state/settings';
@@ -244,11 +244,31 @@ export default function GameScreen() {
     const extra = order.filter((id) => have.has(id) && !placed.has(id));
     return extra.length ? [...g, extra] : g;
   }, [groups, order, byId]);
-  const shownOrder = useMemo(() => (liveGroups ? liveGroups.flat() : order), [liveGroups, order]);
-  const hand = useMemo(() => shownOrder.map((id) => byId.get(id)).filter(Boolean) as Card[], [shownOrder, byId]);
-  const groupOf = useMemo(() => (liveGroups ? liveGroups.flatMap((g, gi) => g.map(() => gi)) : null), [liveGroups]);
-  const xs = useMemo(() => handXs(hand.length, groupOf).map((x) => st.x(x)), [hand.length, groupOf, st]);
   const wildRank = table?.wildRank ?? null;
+  // two rows: cards still being worked on stay up; finished melds drop to the lower row with a green border
+  const segments = useMemo(() => segmentHand(liveGroups, order.filter((id) => byId.has(id)), byId, wildRank), [liveGroups, order, byId, wildRank]);
+  const layout = useMemo(() => {
+    const up = segments.filter((g) => !g.kind), down = segments.filter((g) => g.kind);
+    const two = down.length > 0;
+    const rowY = { up: two ? 280 : 316, down: 332 };
+    const ids: string[] = [], pos: { x: number; y: number; row: 'up' | 'down' }[] = [], blocks: { key: string; row: 'up' | 'down'; x1: number; x2: number; kind: GroupKind | null; ids: string[] }[] = [];
+    for (const row of ['up', 'down'] as const) {
+      const segs = row === 'up' ? up : down;
+      const flat = segs.flatMap((g) => g.ids);
+      // in a plain row, the loose cards read as one block; groups keep their gaps
+      const gof = row === 'down' || liveGroups ? segs.flatMap((g, gi) => g.ids.map(() => gi)) : null;
+      const xs = handXs(flat.length, gof);
+      let i = 0;
+      for (const g of segs) {
+        blocks.push({ key: `${row}:${g.ids.join('-')}`, row, x1: st.x(xs[i]), x2: st.x(xs[i + g.ids.length - 1]) + cardW, kind: g.kind, ids: g.ids });
+        i += g.ids.length;
+      }
+      flat.forEach((id, k) => { ids.push(id); pos.push({ x: st.x(xs[k]), y: st.y(rowY[row]), row }); });
+    }
+    return { ids, pos, blocks, two, rowY };
+  }, [segments, liveGroups, st, cardW]);
+  const shownOrder = layout.ids;
+  const hand = useMemo(() => shownOrder.map((id) => byId.get(id)).filter(Boolean) as Card[], [shownOrder, byId]);
   const isWild = (c: Card) => c.rank === 'JK' || (!!wildRank && c.rank === wildRank);
 
   // points left in your hand, worked out just after the cards settle so taps and animations stay smooth
@@ -272,15 +292,11 @@ export default function GameScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handKey, selKey, wildRank, canShow]);
 
-  const groupLabels = useMemo(() => {
-    if (!liveGroups || !groupOf) return [];
-    let i = 0;
-    return liveGroups.map((g) => {
-      const first = i; i += g.length;
-      const cards = g.map((id) => byId.get(id)).filter(Boolean) as Card[];
-      return { key: g.join('-'), x1: xs[first], x2: xs[i - 1] + cardW, info: groupInfo(cards, wildRank) };
-    });
-  }, [liveGroups, groupOf, xs, byId, wildRank, cardW]);
+  const groupLabels = useMemo(() => layout.blocks
+    // labels for loose groups only fit while the hand is one row (the top row sits close to the deck)
+    .filter((b) => b.row === 'down' || (liveGroups && !layout.two))
+    .map((b) => ({ ...b, info: groupInfo(b.ids.map((id) => byId.get(id)).filter(Boolean) as Card[], wildRank) })),
+  [layout.blocks, liveGroups, byId, wildRank]);
 
   const myTurn = !!table && table.turn === table.you && table.phase === 'playing';
   const mySeat = table?.seats[table.you];
@@ -320,32 +336,34 @@ export default function GameScreen() {
     setSelected((sel) => (sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]));
   }, [tap]);
 
-  const onDrop = useCallback((id: string, finalX: number) => {
-    let to = 0, best = Infinity;
-    xs.forEach((x, i) => { const d = Math.abs(x - finalX); if (d < best) { best = d; to = i; } });
-    const from = shownOrder.indexOf(id);
-    if (from < 0 || to === from) return;
+  const onDrop = useCallback((id: string, finalX: number, finalY: number) => {
+    const { ids, pos, two, rowY } = layout;
+    const from = ids.indexOf(id);
+    if (from < 0) return;
+    // which row it was dropped on, then the nearest card in that row
+    const row: 'up' | 'down' = two && Math.abs(finalY - st.y(rowY.down)) < Math.abs(finalY - st.y(rowY.up)) ? 'down' : 'up';
+    let to = -1, best = Infinity;
+    pos.forEach((p, i) => { if (p.row !== row) return; const d = Math.abs(p.x - finalX); if (d < best) { best = d; to = i; } });
+    if (to < 0 || to === from) return;
+    const target = ids[to];
+    const after = finalX > pos[to].x;
     tap('light');
     if (liveGroups) {
       // move the card into the group it was dropped on, at that spot
-      const target = shownOrder[to];
       const next = liveGroups.map((g) => g.filter((x) => x !== id));
       const gi = next.findIndex((g) => g.includes(target));
-      if (gi >= 0) {
-        const at = next[gi].indexOf(target) + (to > from ? 1 : 0);
-        next[gi].splice(at, 0, id);
-      }
+      if (gi >= 0) next[gi].splice(next[gi].indexOf(target) + (after ? 1 : 0), 0, id);
       setGroups(next.filter((g) => g.length));
       return;
     }
     setOrder((o) => {
-      const f = o.indexOf(id);
-      if (f < 0) return o;
-      const next = [...o];
-      next.splice(to, 0, next.splice(f, 1)[0]);
+      const next = o.filter((x) => x !== id);
+      const t = next.indexOf(target);
+      if (t < 0) return o;
+      next.splice(t + (after ? 1 : 0), 0, id);
       return next;
     });
-  }, [xs, tap, shownOrder, liveGroups]);
+  }, [layout, st, tap, liveGroups]);
 
   const doDraw = useCallback(async (from: 'deck' | 'open') => {
     if (!canDraw) return;
@@ -458,15 +476,22 @@ export default function GameScreen() {
         </Animated.View>
       ) : null}
 
+      {/* finished melds: green glow border behind the lower row, with a tick badge on the bottom edge */}
+      {groupLabels.filter((g) => g.row === 'down').map((g) => (
+        <Animated.View key={g.key} entering={FadeIn.duration(220)} pointerEvents="none"
+          style={{ position: 'absolute', left: g.x1 - z(4), width: g.x2 - g.x1 + z(8), top: st.y(layout.rowY.down) - z(4), height: cardW * 1.45 + z(8),
+            borderRadius: z(9), borderWidth: z(2.5), borderColor: '#46E08A', backgroundColor: 'rgba(70,224,138,0.10)',
+            shadowColor: '#46E08A', shadowOpacity: 0.9, shadowRadius: z(8), shadowOffset: { width: 0, height: 0 } }} />
+      ))}
       {groupLabels.map((g) => {
-        const tone = GROUP_TONE[g.info.kind];
+        const down = g.row === 'down';
+        const tone = down ? { bg: '#16924F', fg: '#fff' } : GROUP_TONE[g.info.kind];
+        const text = down ? `✓ ${g.info.label.toUpperCase()}` : g.info.kind !== 'invalid' ? g.info.label : g.info.label ? `${g.info.label} · ${g.info.points}` : `${g.info.points} pts`;
         return (
-          <View key={g.key} pointerEvents="none" accessibilityLabel={`${g.info.label}${g.info.points ? `, ${g.info.points} points` : ''}`}
-            style={{ position: 'absolute', left: g.x1, width: g.x2 - g.x1, top: st.y(298), alignItems: 'center' }}>
-            <View style={{ paddingHorizontal: z(6), height: z(14), borderRadius: z(7), backgroundColor: tone.bg, justifyContent: 'center', maxWidth: '100%' }}>
-              <Text numberOfLines={1} style={{ fontFamily: fonts.uiHeavy, fontSize: z(8.5), color: tone.fg }}>
-                {g.info.kind === 'pure' ? '✓ ' : ''}{g.info.kind !== 'invalid' ? g.info.label : g.info.label ? `${g.info.label} · ${g.info.points}` : `${g.info.points} pts`}
-              </Text>
+          <View key={`l${g.key}`} pointerEvents="none" accessibilityLabel={`${g.info.label}${g.info.points ? `, ${g.info.points} points` : ''}`}
+            style={{ position: 'absolute', left: g.x1, width: g.x2 - g.x1, top: down ? st.y(layout.rowY.down) + cardW * 1.45 - z(10) : st.y(layout.rowY.up) - z(17), alignItems: 'center', zIndex: down ? 60 : 0, elevation: down ? 30 : 0 }}>
+            <View style={{ paddingHorizontal: z(7), height: z(15), borderRadius: z(8), backgroundColor: tone.bg, justifyContent: 'center', maxWidth: '100%', borderWidth: down ? 1 : 0, borderColor: '#9BF2C0' }}>
+              <Text numberOfLines={1} style={{ fontFamily: fonts.uiHeavy, fontSize: z(8.5), letterSpacing: down ? z(0.4) : 0, color: tone.fg }}>{text}</Text>
             </View>
           </View>
         );
@@ -477,8 +502,8 @@ export default function GameScreen() {
           key={card.id}
           card={card}
           index={i}
-          x={xs[i] ?? st.x(150)}
-          y={st.y(316)}
+          x={layout.pos[i]?.x ?? st.x(150)}
+          y={layout.pos[i]?.y ?? st.y(316)}
           width={cardW}
           lift={z(18)}
           selected={selected.includes(card.id)}

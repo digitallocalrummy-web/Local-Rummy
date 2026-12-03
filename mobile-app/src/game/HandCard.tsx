@@ -38,7 +38,7 @@ interface Props {
   canDiscard: boolean;
   animate: boolean;
   onTap: (id: string) => void;
-  onDrop: (id: string, finalX: number) => void;
+  onDrop: (id: string, finalX: number, finalY: number) => void;
   onDiscarded: (id: string) => void;
 }
 
@@ -98,7 +98,7 @@ export const HandCard = memo(function HandCard(props: Props) {
   }, [discarding]);
 
   const tapCb = (id: string) => props.onTap(id);
-  const dropCb = (id: string, fx: number) => props.onDrop(id, fx);
+  const dropCb = (id: string, fx: number, fy: number) => props.onDrop(id, fx, fy);
 
   const tap = useTapGesture({
     onActivate: () => {
@@ -132,7 +132,7 @@ export const HandCard = memo(function HandCard(props: Props) {
           if (done) scheduleOnRN(finishDiscard, card.id);
         });
       } else {
-        scheduleOnRN(dropCb, card.id, tx.value);
+        scheduleOnRN(dropCb, card.id, tx.value, ty.value);
         ty.value = withSpring(y + (selected ? -lift : 0), motion.card);
         tx.value = withSpring(x, motion.card);
       }
