@@ -48,15 +48,27 @@ const ROW_TOP = POS.handY;
  * Hand positions in stage units (left edge of each card). `groupOf[i]` is the group of card i;
  * a new group starts a little gap to the right so groups read as separate blocks.
  */
-function handXs(n: number, groupOf: number[] | null, maxStep = 36, gap = 12) {
-  if (!groupOf) gap = 0;
+function handXs(n: number, groupOf: number[] | null, maxStep = 36, gap = 10) {
+  // each group is a tight fan; the next group starts after the last card of the previous one,
+  // fully visible, plus a small gap (so finished sequences stand apart)
   let breaks = 0;
   if (groupOf) for (let i = 1; i < n; i++) if (groupOf[i] !== groupOf[i - 1]) breaks++;
-  const step = Math.min(maxStep, (HAND_AREA - HAND_W - breaks * gap) / Math.max(1, n - 1));
-  const total = step * (n - 1) + HAND_W + breaks * gap;
-  let x = HAND_X0 + (HAND_AREA - total) / 2;
+  const inner = Math.max(0, n - 1 - breaks); // card-to-card steps inside groups
+  const fixed = (breaks + 1) * HAND_W + breaks * gap;
+  let step = inner ? Math.min(maxStep, (HAND_AREA - fixed) / inner) : maxStep;
+  let jump = HAND_W + gap;
+  if (step < 16) {
+    // too many groups to show every last card whole: squeeze the jumps too
+    step = 16;
+    jump = Math.max(step + 4, (HAND_AREA - HAND_W - inner * step) / Math.max(1, breaks));
+  }
+  const total = inner * step + breaks * jump + HAND_W;
+  let x = HAND_X0 + Math.max(0, (HAND_AREA - total) / 2);
   const out: number[] = [];
-  for (let i = 0; i < n; i++) { if (i > 0) { x += step; if (groupOf && groupOf[i] !== groupOf[i - 1]) x += gap; } out.push(x); }
+  for (let i = 0; i < n; i++) {
+    if (i > 0) x += groupOf && groupOf[i] !== groupOf[i - 1] ? jump : step;
+    out.push(x);
+  }
   return out;
 }
 
@@ -340,7 +352,8 @@ export default function GameScreen() {
 
   const toggleSelect = useCallback((id: string) => {
     tap('light');
-    setSelected((sel) => (sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]));
+    // one card at a time: tapping another card moves the selection to it
+    setSelected((sel) => (sel.includes(id) ? [] : [id]));
   }, [tap]);
 
   const onDrop = useCallback((id: string, finalX: number) => {
