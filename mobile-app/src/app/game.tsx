@@ -296,7 +296,7 @@ export default function GameScreen() {
     // labels for loose groups only fit while the hand is one row (the top row sits close to the deck)
     .filter((b) => b.row === 'down' || (liveGroups && !layout.two))
     .map((b) => ({ ...b, info: groupInfo(b.ids.map((id) => byId.get(id)).filter(Boolean) as Card[], wildRank) })),
-  [layout.blocks, liveGroups, byId, wildRank]);
+  [layout.blocks, layout.two, liveGroups, byId, wildRank]);
 
   const myTurn = !!table && table.turn === table.you && table.phase === 'playing';
   const mySeat = table?.seats[table.you];
