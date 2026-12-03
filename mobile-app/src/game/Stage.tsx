@@ -44,21 +44,34 @@ export function At({ st, x, y, w, h, children, style, pointerEvents }: {
 
 // ---------------------------------------------------------------- felt
 
+/** Table colours: black leather rail with copper trim around a very dark green felt. */
+const RAIL = '#15120E', COPPER = '#C08A3A', FELT = '#0C1913', FELT_GLOW = '#14281D';
+
 export function Felt({ st }: { st: Stage }) {
   const z = st.z;
   return (
     <>
-      {/* outer dark band and thin gold rim around the felt */}
-      <At st={st} x={14 - 5} y={12 - 5} w={806 + 10} h={408 + 10} style={{ borderRadius: z(35), borderWidth: z(1), borderColor: '#8a6a2a', backgroundColor: '#2a1d08' }} pointerEvents="none" />
-      <At st={st} x={14} y={12} w={806} h={408} pointerEvents="none"
-        style={{ borderRadius: z(30), borderWidth: Math.max(2, z(3)), borderColor: GOLD3, backgroundColor: '#127a44', overflow: 'hidden', elevation: 12, shadowColor: '#000', shadowOpacity: 0.6, shadowRadius: 20, shadowOffset: { width: 0, height: 10 } }}>
-        {/* soft light in the middle, darker edges */}
-        <View style={{ position: 'absolute', left: '8%', top: '8%', width: '84%', height: '84%', borderRadius: z(200), backgroundColor: '#168049', opacity: 0.55 }} />
-        <View style={{ position: 'absolute', left: '22%', top: '18%', width: '56%', height: '60%', borderRadius: z(200), backgroundColor: '#1b8a52', opacity: 0.35 }} />
-        <View style={{ position: 'absolute', left: z(10), top: z(10), right: z(10), bottom: z(10), borderRadius: z(22), borderWidth: 1, borderColor: 'rgba(232,198,106,0.28)' }} />
+      {/* padded black rail with a copper edge */}
+      <At st={st} x={2} y={2} w={830} h={428} pointerEvents="none"
+        style={{ borderRadius: z(70), backgroundColor: RAIL, borderWidth: z(1.5), borderColor: '#7A5524', elevation: 12, shadowColor: '#000', shadowOpacity: 0.7, shadowRadius: 20, shadowOffset: { width: 0, height: 10 } }}>
+        <View style={{ position: 'absolute', left: z(6), top: z(6), right: z(6), bottom: z(6), borderRadius: z(64), borderWidth: z(1), borderColor: 'rgba(192,138,58,0.35)' }} />
+        {/* rail seams */}
+        {[0.25, 0.5, 0.75].map((f) => (
+          <View key={`t${f}`} style={{ position: 'absolute', left: `${f * 100}%`, top: 0, width: z(3), height: z(18), backgroundColor: 'rgba(192,138,58,0.55)', borderRadius: z(1) }} />
+        ))}
+        {[0.25, 0.5, 0.75].map((f) => (
+          <View key={`b${f}`} style={{ position: 'absolute', left: `${f * 100}%`, bottom: 0, width: z(3), height: z(18), backgroundColor: 'rgba(192,138,58,0.55)', borderRadius: z(1) }} />
+        ))}
       </At>
-      {/* the oval under the deck */}
-      <At st={st} x={267} y={125} w={300} h={150} pointerEvents="none" style={{ borderRadius: z(150), borderWidth: 1, borderColor: 'rgba(232,198,106,0.16)' }} />
+      {/* felt */}
+      <At st={st} x={20} y={20} w={794} h={392} pointerEvents="none"
+        style={{ borderRadius: z(54), borderWidth: Math.max(1.5, z(2.5)), borderColor: COPPER, backgroundColor: FELT, overflow: 'hidden' }}>
+        <View style={{ position: 'absolute', left: '12%', top: '10%', width: '76%', height: '80%', borderRadius: z(200), backgroundColor: FELT_GLOW, opacity: 0.8 }} />
+        <View style={{ position: 'absolute', left: '26%', top: '22%', width: '48%', height: '52%', borderRadius: z(200), backgroundColor: '#18301F', opacity: 0.45 }} />
+        <View style={{ position: 'absolute', left: z(8), top: z(8), right: z(8), bottom: z(8), borderRadius: z(46), borderWidth: 1, borderColor: 'rgba(192,138,58,0.25)' }} />
+      </At>
+      {/* the copper oval under the deck */}
+      <At st={st} x={232} y={110} w={370} h={176} pointerEvents="none" style={{ borderRadius: z(176), borderWidth: 1, borderColor: 'rgba(192,138,58,0.55)' }} />
     </>
   );
 }
@@ -151,7 +164,7 @@ export function Tray({ st, recent, seats }: { st: Stage; recent: { card: Card; b
   const z = st.z;
   const rots = [-18, -6, 6, 16];
   return (
-    <At st={st} x={40} y={166} w={186} h={114} pointerEvents="none" style={{ borderRadius: z(12), backgroundColor: 'rgba(4,40,22,0.55)', borderWidth: 1, borderColor: 'rgba(232,198,106,0.2)' }}>
+    <At st={st} x={40} y={166} w={186} h={114} pointerEvents="none" style={{ borderRadius: z(12), backgroundColor: 'rgba(0,0,0,0.35)', borderWidth: 1, borderColor: 'rgba(232,198,106,0.2)' }}>
       <Text style={{ position: 'absolute', left: z(12), top: z(8), fontFamily: fonts.uiHeavy, fontSize: z(9), letterSpacing: z(1.6), color: MUTE }}>DISCARDS · WHO THREW</Text>
       {recent.length === 0 ? (
         <Text style={{ position: 'absolute', left: 0, right: 0, top: z(52), textAlign: 'center', fontFamily: fonts.ui, fontSize: z(10), color: 'rgba(207,227,214,0.55)' }}>No cards thrown yet</Text>
@@ -304,7 +317,7 @@ export function Me({ st, name, initials, color, chips, turnSeconds, avatar, phot
 const IconBtn = ({ st, x, label, onPress, children }: { st: Stage; x: number; label: string; onPress: () => void; children: ReactNode }) => (
   <At st={st} x={x} y={26} w={40} h={40}>
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={st.z(6)}
-      style={({ pressed }) => ({ flex: 1, borderRadius: st.z(20), borderWidth: 1.5, borderColor: GOLD3, backgroundColor: 'rgba(6,40,24,0.9)', alignItems: 'center', justifyContent: 'center', transform: [{ scale: pressed ? 0.94 : 1 }] })}>
+      style={({ pressed }) => ({ flex: 1, borderRadius: st.z(20), borderWidth: 1.5, borderColor: GOLD3, backgroundColor: 'rgba(22,18,13,0.92)', alignItems: 'center', justifyContent: 'center', transform: [{ scale: pressed ? 0.94 : 1 }] })}>
       {children}
     </Pressable>
   </At>
@@ -319,7 +332,7 @@ export function RightRail({ st, modeName, info, pointsLabel, points, canDiscard,
   const z = st.z;
   const tile = (label: string, icon: ReactNode, onPress: () => void) => (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label}
-      style={({ pressed }) => ({ flex: 1, height: z(44), minHeight: 40, borderRadius: z(12), borderWidth: 1.5, borderColor: GOLD3, backgroundColor: 'rgba(6,40,24,0.95)', alignItems: 'center', justifyContent: 'center', gap: z(2), transform: [{ scale: pressed ? 0.94 : 1 }] })}>
+      style={({ pressed }) => ({ flex: 1, height: z(44), minHeight: 40, borderRadius: z(12), borderWidth: 1.5, borderColor: GOLD3, backgroundColor: 'rgba(22,18,13,0.92)', alignItems: 'center', justifyContent: 'center', gap: z(2), transform: [{ scale: pressed ? 0.94 : 1 }] })}>
       {icon}
       <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(10), letterSpacing: z(0.8), color: colors.goldBright }}>{label}</Text>
     </Pressable>
@@ -338,13 +351,13 @@ export function RightRail({ st, modeName, info, pointsLabel, points, canDiscard,
     <>
       <IconBtn st={st} x={852} label="Quick chat" onPress={onEmote}><Smile size={z(18)} color={colors.gold} /></IconBtn>
       <IconBtn st={st} x={900} label="Leave table" onPress={onLeave}><LogOut size={z(18)} color={colors.gold} /></IconBtn>
-      <At st={st} x={836} y={74} w={110} pointerEvents="none" style={{ paddingHorizontal: z(10), paddingVertical: z(6), borderRadius: z(12), borderWidth: 1.5, borderColor: 'rgba(201,162,74,0.8)', backgroundColor: 'rgba(6,40,24,0.9)', gap: z(2) }}>
+      <At st={st} x={836} y={74} w={110} pointerEvents="none" style={{ paddingHorizontal: z(10), paddingVertical: z(6), borderRadius: z(12), borderWidth: 1.5, borderColor: 'rgba(201,162,74,0.8)', backgroundColor: 'rgba(22,18,13,0.92)', gap: z(2) }}>
         <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(11), letterSpacing: z(0.6), color: '#fff' }}>{modeName}</Text>
         {info.split('\n').map((line, i) => (
           <Text key={i} numberOfLines={1} style={{ fontFamily: fonts.uiHeavy, fontSize: z(i ? 8 : 9), letterSpacing: z(0.3), color: i ? '#F5C542' : colors.goldBright }}>{line}</Text>
         ))}
       </At>
-      <At st={st} x={836} y={134} w={110} pointerEvents="none" style={{ alignItems: 'center', paddingHorizontal: z(14), paddingVertical: z(5), borderRadius: z(16), borderWidth: 1.5, borderColor: GOLD3, backgroundColor: 'rgba(6,40,24,0.9)' }}>
+      <At st={st} x={836} y={134} w={110} pointerEvents="none" style={{ alignItems: 'center', paddingHorizontal: z(14), paddingVertical: z(5), borderRadius: z(16), borderWidth: 1.5, borderColor: GOLD3, backgroundColor: 'rgba(22,18,13,0.92)' }}>
         <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(9), letterSpacing: z(0.8), color: colors.gold }}>{pointsLabel}</Text>
         <Text style={{ fontFamily: fonts.display, fontSize: z(16), color: '#fff' }}>{points}<Text style={{ fontFamily: fonts.ui, fontSize: z(12), color: MUTE }}>/80</Text></Text>
       </At>

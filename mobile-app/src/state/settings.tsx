@@ -29,7 +29,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     haptics: true,
     animations: true,
     tableTheme: 'emerald',
-    cardBack: 'ruby',
+    cardBack: 'noir',
   });
 
   const update = useCallback((patch: Partial<Settings>) => setSettings((s) => ({ ...s, ...patch })), []);

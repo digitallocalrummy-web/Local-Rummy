@@ -3,13 +3,13 @@ import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-na
 import { useSettings } from '../state/settings';
 import { colors, fonts } from '../theme';
 import type { Card } from '../types';
-import { Hatch, Star } from './Decor';
+import { Hatch, MiniCrown, Star } from './Decor';
 
 export const CARD_RATIO = 1.45;
 /** Ink colours on the cream card face. */
-const CARD_RED = '#9E1B1B';
+const CARD_RED = '#8A1A1A';
 const CARD_BLACK = '#161412';
-const CARD_CREAM = '#F5EFE2';
+const CARD_CREAM = '#EFE6D3';
 
 export const isRed = (suit: string) => suit === '♥' || suit === '♦';
 export const suitColor = (card: Pick<Card, 'rank' | 'suit'>) =>
@@ -88,9 +88,15 @@ export const CardBack = memo(function CardBack({
   const u = width / 62;
   return (
     <View style={[styles.back, { width, height: h, borderRadius: 6 * u, padding: Math.max(2, 3 * u) }, style]}>
-      <View style={{ flex: 1, borderRadius: 4 * u, borderWidth: 1, borderColor: '#E3C27A', overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
-        <Hatch fill={back.fill} id={`hatch-${back.id}`} />
-        {showMark && width > 30 ? (
+      <View style={{ flex: 1, borderRadius: 4 * u, borderWidth: 1, borderColor: '#E3C27A', overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: back.fill }}>
+        {back.id === 'noir' ? (
+          // black back with a fine gold inner frame and a gold crown
+          <>
+            <View style={{ position: 'absolute', left: 3 * u, top: 3 * u, right: 3 * u, bottom: 3 * u, borderRadius: 3 * u, borderWidth: 1, borderColor: 'rgba(214,170,84,0.75)' }} />
+            {showMark && width > 30 ? <MiniCrown width={24 * u} color="#D6AA54" /> : null}
+          </>
+        ) : <Hatch fill={back.fill} id={`hatch-${back.id}`} />}
+        {back.id !== 'noir' && showMark && width > 30 ? (
           <View
             style={{
               width: 26 * u, height: 26 * u, borderRadius: 13 * u, borderWidth: 1.5, borderColor: colors.gold,
@@ -117,7 +123,7 @@ const styles = StyleSheet.create({
   },
   center: { alignItems: 'center', justifyContent: 'center' },
   back: {
-    backgroundColor: colors.cardFace,
+    backgroundColor: CARD_CREAM,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.35,

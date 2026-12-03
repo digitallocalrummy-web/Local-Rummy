@@ -7,7 +7,7 @@
 export const colors = {
   // Backgrounds
   bgDeep: '#040705',
-  bgTable: '#071A10',
+  bgTable: '#050504',
   bgPattern: '#0D2A1A',
   bgLobby: '#18213C',
   bgLobbyDeep: '#0E1426',
@@ -129,6 +129,7 @@ export const tableThemes: TableTheme[] = [
 export type CardBackTheme = { id: string; name: string; fill: string; deep: string };
 
 export const cardBackThemes: CardBackTheme[] = [
+  { id: 'noir', name: 'Black & gold', fill: '#111010', deep: '#0A0908' },
   { id: 'ruby', name: 'Ruby', fill: '#9E1B2D', deep: '#7A1222' },
   { id: 'emerald', name: 'Emerald', fill: '#11683F', deep: '#0B4A2C' },
   { id: 'navy', name: 'Navy', fill: '#1C2E5C', deep: '#122042' },

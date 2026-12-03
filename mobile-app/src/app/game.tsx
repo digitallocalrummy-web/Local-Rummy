@@ -441,7 +441,7 @@ export default function GameScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bgTable }}>
-      <SuitPattern />
+      <SuitPattern color="#13110e" color2="#0f0d0b" background={colors.bgTable} />
       <Felt st={st} />
 
       {opps.map(({ seat, at }) => {
