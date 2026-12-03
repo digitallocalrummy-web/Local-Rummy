@@ -114,7 +114,7 @@ export default function GameSetup() {
       <section className="flex flex-wrap items-start gap-4">
         <Card className="flex-[2_1_520px]" title={<>Table rules <span className="block text-xs font-normal text-mute">Apply to every mode.</span></>}>
           {rule('Turn timer', 'Seconds a player has to draw and discard', <Stepper label="turn time" value={d.turnSeconds} min={10} max={120} step={5} suffix="s" onChange={(v) => c.edit((x) => { x.turnSeconds = v; })} />)}
-          {rule('Auto-drop after missed turns', 'Player is dropped after this many timeouts', <Stepper label="missed turns" value={d.autoDropAfter} min={1} max={10} onChange={(v) => c.edit((x) => { x.autoDropAfter = v; })} />)}
+          {rule('Auto-drop after missed turns', 'When the timer runs out a card is thrown for the player; they are dropped only after this many timeouts in a row', <Stepper label="missed turns" value={Math.max(3, d.autoDropAfter)} min={3} max={10} onChange={(v) => c.edit((x) => { x.autoDropAfter = v; })} />)}
           {rule('Drop penalties (points)', 'First drop · middle drop · wrong declaration', (
             <div className="flex flex-[0_1_300px] gap-2">
               <NumIn id="d1" label="FIRST" value={d.drops.first} onChange={(v) => c.edit((x) => { x.drops.first = Math.min(80, v); })} />

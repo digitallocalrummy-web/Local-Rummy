@@ -288,10 +288,10 @@ export function DiscardHistory({ st, recent, seats, onClose }: { st: Stage; rece
 
 // ---------------------------------------------------------------- bottom bar
 
-export function BottomBar({ st, modeName, value, chips, score, me, dropLabel, canDrop, onDrop, autoSort, onAutoSort }: {
+export function BottomBar({ st, modeName, value, chips, score, me, dropLabel, canDrop, onDrop, onSort, canGroup, onGroup }: {
   st: Stage; modeName: string; value: string; chips: string; score: string;
   me: { name: string; initials: string; color: string; avatar?: string | null; photo?: string | null; turnSeconds?: number };
-  dropLabel: string; canDrop: boolean; onDrop: () => void; autoSort: boolean; onAutoSort: () => void;
+  dropLabel: string; canDrop: boolean; onDrop: () => void; onSort: () => void; canGroup: boolean; onGroup: () => void;
 }) {
   const z = st.z;
   const pill = { height: z(30), borderRadius: z(4), backgroundColor: 'rgba(10,8,20,0.85)', flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'center' as const, gap: z(5) };
@@ -323,21 +323,25 @@ export function BottomBar({ st, modeName, value, chips, score, me, dropLabel, ca
         </View>
       </At>
       {/* drop */}
-      <At st={st} x={646} y={384} w={94} h={40}>
+      <At st={st} x={624} y={384} w={84} h={40}>
         <Pressable onPress={onDrop} disabled={!canDrop} accessibilityRole="button" accessibilityLabel={`Drop, ${dropLabel}`} accessibilityState={{ disabled: !canDrop }}
           style={({ pressed }) => ({ flex: 1, borderRadius: z(2), backgroundColor: canDrop ? '#C81E1E' : '#6E3434', borderWidth: 1, borderColor: canDrop ? '#FF6B6B' : 'rgba(255,255,255,0.12)', alignItems: 'center', justifyContent: 'center', opacity: canDrop ? 1 : 0.7, transform: [{ scale: pressed ? 0.96 : 1 }] })}>
           <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(13), lineHeight: z(15), color: '#fff' }}>DROP</Text>
           <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(11), lineHeight: z(13), color: '#FFE14D' }}>{dropLabel}</Text>
         </Pressable>
       </At>
-      {/* auto sort */}
-      <At st={st} x={752} y={384} w={94} h={40}>
-        <Pressable onPress={onAutoSort} accessibilityRole="checkbox" accessibilityLabel="Auto sort" accessibilityState={{ checked: autoSort }}
-          style={({ pressed }) => ({ flex: 1, borderRadius: z(2), backgroundColor: '#1E6FD9', borderWidth: 1, borderColor: '#6FA8FF', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: z(6), transform: [{ scale: pressed ? 0.96 : 1 }] })}>
-          <View style={{ width: z(18), height: z(18), borderRadius: z(2), backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' }}>
-            {autoSort ? <Check size={z(15)} color="#1E9E3E" strokeWidth={4} /> : null}
-          </View>
-          <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(11.5), lineHeight: z(13), color: '#fff', textAlign: 'center' }}>AUTO{'\n'}SORT</Text>
+      {/* sort: all cards in one row, suits together */}
+      <At st={st} x={716} y={384} w={84} h={40}>
+        <Pressable onPress={onSort} accessibilityRole="button" accessibilityLabel="Sort: one row, suits together"
+          style={({ pressed }) => ({ flex: 1, borderRadius: z(2), backgroundColor: '#1E6FD9', borderWidth: 1, borderColor: '#6FA8FF', alignItems: 'center', justifyContent: 'center', transform: [{ scale: pressed ? 0.96 : 1 }] })}>
+          <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(13), color: '#fff' }}>SORT</Text>
+        </Pressable>
+      </At>
+      {/* group: the picked cards become a group */}
+      <At st={st} x={808} y={384} w={84} h={40}>
+        <Pressable onPress={onGroup} accessibilityRole="button" accessibilityLabel="Group the picked cards" accessibilityState={{ disabled: !canGroup }}
+          style={({ pressed }) => ({ flex: 1, borderRadius: z(2), backgroundColor: canGroup ? '#E08A12' : '#5A4A2E', borderWidth: 1, borderColor: canGroup ? '#FFC560' : 'rgba(255,255,255,0.12)', alignItems: 'center', justifyContent: 'center', opacity: canGroup ? 1 : 0.75, transform: [{ scale: pressed ? 0.96 : 1 }] })}>
+          <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(13), color: '#fff' }}>GROUP</Text>
         </Pressable>
       </At>
     </>

@@ -108,6 +108,8 @@ export class Table {
   /** Players the admin invited to this code table (and whether they declined). */
   invitees: { playerId: string; code: string; name: string; avatar: string | null; photo: string | null; declined?: boolean }[] = [];
   private timers = new Set<NodeJS.Timeout>();
+  /** True while the server plays a turn for a timed-out player. */
+  private autoPlaying = false;
   private turnTimer: NodeJS.Timeout | null = null;
 
   constructor(
@@ -244,13 +246,19 @@ export class Table {
   private onTimeout(idx: number) {
     if (this.turn !== idx || this.phase !== 'playing') return;
     const s = this.seats[idx];
+    // counts missed turns in a row; playing a turn yourself resets it
     s.missed++;
     this.hooks.onEvent(this, { type: 'timeout', seat: idx });
-    if (s.missed >= this.cfg.autoDropAfter) { this.drop(idx); return; }
-    if (!s.drawn) this.draw(idx, 'deck');
-    // throw the highest-value non-wild card so the timed-out player loses the least
-    const pick = bestDiscard(s.hand, this.wildRank).card;
-    this.discard(idx, pick.id);
+    // only drop after several timeouts in a row (never on the first one)
+    if (s.missed >= Math.max(3, this.cfg.autoDropAfter)) { this.drop(idx); return; }
+    // time's up: draw if needed, then throw a card for them so the game goes on
+    this.autoPlaying = true;
+    try {
+      if (!s.drawn) this.draw(idx, 'deck');
+      // throw the highest-value non-wild card so the timed-out player loses the least
+      const pick = bestDiscard(s.hand, this.wildRank).card;
+      this.discard(idx, pick.id);
+    } finally { this.autoPlaying = false; }
   }
 
   // ---------- player actions (each returns an error message or null) ----------
@@ -275,6 +283,7 @@ export class Table {
     } else card = this.drawFromDeck();
     s.hand.push(card);
     s.drawn = true;
+    if (!this.autoPlaying) s.missed = 0;
     if (from === 'open') (s.openPicks ??= []).push(card);
     this.touch();
     // others only learn which card was taken from the open pile
