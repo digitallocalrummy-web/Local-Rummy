@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Local Rummy – Download the app</title>
+  <meta name="description" content="Local Rummy: Indian 13-card rummy with friends. Free virtual chips. Download the Android app.">
+  <meta property="og:title" content="Local Rummy – Indian 13-card rummy">
+  <meta property="og:description" content="Play 13-card rummy with friends using a table code. Free virtual chips. Download for Android.">
+  <meta property="og:image" content="https://localrummy.tech/hero.webp">
+  <meta name="theme-color" content="#0B0805">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 30'%3E%3Cpath d='M3 27 L7 7 L18 17 L26 2 L34 17 L45 7 L49 27 Z' fill='%23E8C66A'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;800&family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0B0805; --panel: #15100A; --line: rgba(232,198,106,.22);
+      --gold: #E8C66A; --gold2: #F5DC94; --goldDeep: #B8913A;
+      --text: #F4EEDC; --mute: #BFB49A; --felt: #145C38;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body { background: var(--bg); color: var(--text); font-family: Manrope, system-ui, sans-serif; line-height: 1.5; }
+    a { color: inherit; }
+
+    /* hero: the room photo on the left, title and download on the dark right side */
+    .hero { position: relative; min-height: min(100vh, 760px); display: flex; align-items: center; overflow: hidden;
+      background: url(hero.webp) left center / cover no-repeat, var(--bg); }
+    .hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent 35%, rgba(11,8,5,.55) 58%, rgba(11,8,5,.9) 100%); }
+    .hero .wrap { position: relative; z-index: 1; width: 100%; max-width: 1200px; margin: 0 auto; padding: 48px 24px; display: flex; justify-content: flex-end; }
+    .pitch { width: min(500px, 100%); text-align: center; }
+    .crown { width: 64px; height: auto; margin: 0 auto 10px; display: block; }
+    h1 { font-family: Cinzel, serif; font-weight: 800; font-size: clamp(44px, 7vw, 82px); line-height: .95; letter-spacing: .04em; color: var(--gold);
+      text-shadow: 0 2px 0 #6b4c12, 0 10px 30px rgba(0,0,0,.6); }
+    .sub { display: flex; align-items: center; gap: 14px; justify-content: center; margin: 16px 0 6px; font-weight: 800; letter-spacing: .32em; font-size: 13px; color: var(--gold2); }
+    .sub::before, .sub::after { content: ""; height: 1px; width: 44px; background: var(--goldDeep); }
+    .lead { color: var(--mute); font-size: 16px; margin: 10px auto 26px; max-width: 400px; }
+
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 12px; min-height: 60px; padding: 0 34px; border-radius: 999px;
+      background: linear-gradient(180deg, #F7E3A0, #D9B04F 55%, #B68A2E); color: #241A05; font-weight: 800; font-size: 18px; letter-spacing: .08em;
+      text-decoration: none; border: 2px solid #FBEFC4; box-shadow: 0 8px 0 #6b4c12, 0 18px 30px rgba(0,0,0,.5); transition: transform .12s, box-shadow .12s; }
+    .btn:hover { transform: translateY(-2px); }
+    .btn:active { transform: translateY(4px); box-shadow: 0 3px 0 #6b4c12, 0 8px 16px rgba(0,0,0,.5); }
+    .btn:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
+    .btn svg { width: 24px; height: 24px; }
+    .meta { margin-top: 18px; font-size: 13px; color: var(--mute); }
+    .meta b { color: var(--text); }
+
+    section { max-width: 1100px; margin: 0 auto; padding: 64px 24px; }
+    h2 { font-family: Cinzel, serif; font-size: clamp(26px, 4vw, 36px); color: var(--gold); text-align: center; margin-bottom: 28px; letter-spacing: .03em; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 22px; }
+    .card .n { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--felt); border: 1.5px solid var(--gold); color: var(--gold2); font-weight: 800; margin-bottom: 12px; }
+    .card .ic { font-size: 28px; margin-bottom: 10px; }
+    .card h3 { font-size: 17px; margin-bottom: 6px; }
+    .card p { color: var(--mute); font-size: 14px; }
+
+    .qr { display: flex; gap: 28px; align-items: center; justify-content: center; flex-wrap: wrap; text-align: left; }
+    .qr img { width: 180px; height: 180px; border-radius: 12px; border: 4px solid var(--gold); background: #F5EFE2; }
+    .qr p { max-width: 340px; color: var(--mute); }
+    .qr p b { color: var(--text); }
+
+    footer { border-top: 1px solid var(--line); padding: 28px 24px 40px; text-align: center; color: var(--mute); font-size: 13px; }
+    footer .note { display: inline-block; margin-bottom: 10px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line); color: var(--gold2); font-weight: 600; }
+
+    /* phones: photo on top, everything below */
+    @media (max-width: 760px) {
+      .hero { min-height: 0; display: block; background: var(--bg); }
+      .hero::after { display: none; }
+      .hero .photo { display: block; width: 100%; aspect-ratio: 16 / 10; background: url(hero.webp) 18% center / cover no-repeat;
+        -webkit-mask-image: linear-gradient(180deg, #000 70%, transparent); mask-image: linear-gradient(180deg, #000 70%, transparent); }
+      .hero .wrap { padding: 0 16px 40px; margin-top: -40px; justify-content: center; }
+      .btn { width: 100%; }
+      .sub { letter-spacing: .18em; font-size: 11.5px; gap: 10px; }
+      .sub::before, .sub::after { width: 24px; }
+      section { padding: 48px 16px; }
+      .qr-section { display: none; }
+    }
+    @media (min-width: 761px) { .hero .photo { display: none; } }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="photo" role="img" aria-label="A rummy table in a candle-lit room"></div>
+    <div class="wrap">
+      <div class="pitch">
+        <svg class="crown" viewBox="0 0 52 30" aria-hidden="true"><path d="M3 27 L7 7 L18 17 L26 2 L34 17 L45 7 L49 27 Z" fill="#E8C66A" stroke="#8a6a2a"/></svg>
+        <h1>LOCAL<br>RUMMY</h1>
+        <div class="sub">INDIAN 13 CARD RUMMY</div>
+        <p class="lead">Play classic rummy with your friends. Join a table with a code, make your sequences and declare first.</p>
+        <a class="btn" href="/download/local-rummy.apk" download="local-rummy.apk">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m6 10 6 6 6-6"/><path d="M4 21h16"/></svg>
+          DOWNLOAD APK
+        </a>
+        <p class="meta"><b>Android</b> · about 100 MB · free · virtual chips only</p>
+      </div>
+    </div>
+  </header>
+
+  <section id="install" aria-labelledby="h-install">
+    <h2 id="h-install">Install in 3 steps</h2>
+    <div class="grid">
+      <div class="card"><div class="n">1</div><h3>Download</h3><p>Tap <b>Download APK</b> above on your Android phone. If Chrome asks, tap <b>Download anyway</b>.</p></div>
+      <div class="card"><div class="n">2</div><h3>Allow the install</h3><p>Open the file. The first time, Android asks to allow apps from Chrome: tap <b>Settings → Allow from this source</b>, then go back.</p></div>
+      <div class="card"><div class="n">3</div><h3>Install and play</h3><p>Tap <b>Install</b>, open Local Rummy, add your name and photo, and enter your table code.</p></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-why">
+    <h2 id="h-why">Why Local Rummy</h2>
+    <div class="grid">
+      <div class="card"><div class="ic">🃏</div><h3>Real 13-card rules</h3><p>Pure sequence, sequences, sets, open or closed joker – the way it's played at home.</p></div>
+      <div class="card"><div class="ic">👥</div><h3>Play with your people</h3><p>Join a table with a code and play with friends and family wherever they are.</p></div>
+      <div class="card"><div class="ic">🪙</div><h3>Free virtual chips</h3><p>No deposits, no cash. Chips are just for fun and to keep score.</p></div>
+      <div class="card"><div class="ic">🤖</div><h3>Smart AI players</h3><p>Empty seats fill with strong AI players, so a game always starts.</p></div>
+    </div>
+  </section>
+
+  <section class="qr-section" aria-labelledby="h-qr">
+    <h2 id="h-qr">On a computer?</h2>
+    <div class="qr">
+      <img src="qr.svg" alt="QR code linking to the Local Rummy APK download">
+      <p><b>Scan with your phone's camera</b> to download the app straight to your Android phone.<br><br>Or open <b>localrummy.tech</b> on the phone.</p>
+    </div>
+  </section>
+
+  <footer>
+    <span class="note">For entertainment only · virtual chips have no money value · 18+</span>
+    <p>© <span id="y">2026</span> Local Rummy</p>
+  </footer>
+  <script>document.getElementById('y').textContent = new Date().getFullYear();</script>
+</body>
+</html>
