@@ -3,9 +3,13 @@ import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-na
 import { useSettings } from '../state/settings';
 import { colors, fonts } from '../theme';
 import type { Card } from '../types';
-import { Hatch, MiniCrown, Star } from './Decor';
+import { Hatch, Star } from './Decor';
 
 export const CARD_RATIO = 1.45;
+/** Ink colours on the cream card face. */
+const CARD_RED = '#9E1B1B';
+const CARD_BLACK = '#161412';
+const CARD_CREAM = '#F5EFE2';
 
 export const isRed = (suit: string) => suit === '♥' || suit === '♦';
 export const suitColor = (card: Pick<Card, 'rank' | 'suit'>) =>
@@ -27,24 +31,13 @@ interface Props {
   style?: StyleProp<ViewStyle>;
 }
 
-/** A white playing card. Everything inside scales from `width`. */
+/** Cream playing card: big serif rank and suit in the corner, a large suit low on the right. Everything scales from `width`. */
 export const PlayingCard = memo(function PlayingCard({ card, width, highlighted, wild, style }: Props) {
   const h = width * CARD_RATIO;
-  const color = suitColor(card);
   const joker = card.rank === 'JK';
-  const face = card.rank === 'J' || card.rank === 'Q' || card.rank === 'K';
-  const ace = card.rank === 'A';
-  const large = width >= 100;
+  const color = joker ? colors.joker : isRed(card.suit) ? CARD_RED : CARD_BLACK;
   const u = width / 66; // unit relative to the 66px reference card
-
-  const corner = (
-    <View style={{ alignItems: 'center' }}>
-      <Text style={{ fontFamily: fonts.card, fontSize: (large ? 17 : 16) * u, color, letterSpacing: -1, lineHeight: 18 * u }}>
-        {joker ? 'J' : card.rank}
-      </Text>
-      <Text style={{ fontSize: 13 * u, color, lineHeight: 15 * u }}>{card.suit}</Text>
-    </View>
-  );
+  const ten = card.rank === '10';
 
   return (
     <View
@@ -54,47 +47,31 @@ export const PlayingCard = memo(function PlayingCard({ card, width, highlighted,
           width,
           height: h,
           borderRadius: 7 * u,
-          borderColor: highlighted ? colors.gold : colors.cardEdge,
-          borderWidth: highlighted ? 1.5 : 1,
+          borderColor: highlighted ? colors.gold : 'rgba(80,60,30,0.35)',
+          borderWidth: highlighted ? 2 : 1,
         },
         style,
       ]}
     >
-      <View style={{ position: 'absolute', left: 5 * u, top: 4 * u }}>{corner}</View>
-      {large ? (
-        <View style={{ position: 'absolute', right: 5 * u, bottom: 4 * u, transform: [{ rotate: '180deg' }] }}>{corner}</View>
-      ) : null}
-
-      <View style={[StyleSheet.absoluteFill, styles.center, { paddingTop: large ? 0 : 22 * u }]}>
-        {joker ? (
-          <View style={{ alignItems: 'center', gap: 2 * u }}>
+      {joker ? (
+        <>
+          <Text style={{ position: 'absolute', left: 6 * u, top: 4 * u, fontFamily: fonts.card, fontSize: 22 * u, color, lineHeight: 26 * u }}>J</Text>
+          <View style={[StyleSheet.absoluteFill, styles.center, { paddingTop: 18 * u, gap: 2 * u }]}>
             <Star size={26 * u} />
             <Text style={{ fontFamily: fonts.display, fontSize: 8 * u, letterSpacing: 1, color: colors.joker }}>JOKER</Text>
           </View>
-        ) : face ? (
-          <View
-            style={{
-              width: (large ? 34 : 30) * u,
-              height: (large ? 56 : 38) * u,
-              borderRadius: 3 * u,
-              borderWidth: 1,
-              borderColor: colors.cardCourtLine,
-              backgroundColor: colors.cardCourt,
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 1 * u,
-            }}
-          >
-            <MiniCrown width={16 * u} />
-            <Text style={{ fontFamily: fonts.display, fontSize: 16 * u, color, lineHeight: 18 * u }}>{card.rank}</Text>
-            {large ? <Text style={{ fontSize: 9 * u, color }}>{card.suit}</Text> : null}
+        </>
+      ) : (
+        <>
+          <View style={{ position: 'absolute', left: (ten ? 3 : 6) * u, top: 4 * u, alignItems: 'center', minWidth: 22 * u }}>
+            <Text style={{ fontFamily: fonts.card, fontSize: (ten ? 21 : 24) * u, color, letterSpacing: ten ? -2 * u : 0, lineHeight: 28 * u }}>{card.rank}</Text>
+            <Text style={{ fontSize: 21 * u, color, lineHeight: 24 * u, marginTop: -1 * u }}>{card.suit}</Text>
           </View>
-        ) : (
-          <Text style={{ fontSize: (ace && large ? 40 : 28) * u, color, lineHeight: (ace && large ? 44 : 32) * u }}>{card.suit}</Text>
-        )}
-      </View>
+          <Text style={{ position: 'absolute', right: 6 * u, bottom: 3 * u, fontSize: 30 * u, color, lineHeight: 34 * u }}>{card.suit}</Text>
+        </>
+      )}
       {wild && !joker ? (
-        <View style={{ position: 'absolute', left: 4 * u, top: 42 * u, paddingHorizontal: 3 * u, paddingVertical: 1 * u, borderRadius: 3 * u, backgroundColor: colors.joker }}>
+        <View style={{ position: 'absolute', left: 4 * u, bottom: 5 * u, paddingHorizontal: 3 * u, paddingVertical: 1 * u, borderRadius: 3 * u, backgroundColor: colors.joker }}>
           <Text style={{ fontFamily: fonts.uiHeavy, fontSize: 7 * u, letterSpacing: 0.5 * u, color: '#fff' }}>WILD</Text>
         </View>
       ) : null}
@@ -130,7 +107,7 @@ export const CardBack = memo(function CardBack({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.cardFace,
+    backgroundColor: CARD_CREAM,
     shadowColor: '#000',
     shadowOffset: { width: -2, height: 4 },
     shadowOpacity: 0.3,
