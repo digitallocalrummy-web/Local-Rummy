@@ -13,7 +13,7 @@ import {
 } from '../game/Stage';
 import { WaitingRoom } from '../game/WaitingRoom';
 import { BottomBar, C, ClassicDeck, ClassicOpen, ClassicSeat, ClassicTable, classicSeats, DiscardHistory, FinishSlot, GroupLabel, Icons, POS, RoundBtn, TopBar } from '../game/Classic';
-import { declareAdvice, groupInfo, pointsLeft, segmentHand, type GroupKind } from '../game/hand';
+import { arrangedPoints, declareAdvice, groupInfo, segmentHand, type GroupKind } from '../game/hand';
 import { useLayout } from '../hooks/useLayout';
 import { initialsOf, useSession, type SeatView, type TableEvent, photoUri } from '../net/session';
 import { useSettings } from '../state/settings';
@@ -252,14 +252,18 @@ export default function GameScreen() {
 
   const byId = useMemo(() => new Map((table?.hand ?? []).map((c) => [c.id, c])), [table?.hand]);
   // groups that still match the hand: thrown cards drop out, new cards form their own group at the end
-  const liveGroups = useMemo(() => {
-    if (!groups) return null;
+  // `groups` holds only the groups the player made; every other card is "loose" and sits,
+  // in your order, as the last block on the right
+  const userGroups = useMemo(() => {
+    if (!groups) return [] as string[][];
     const have = new Set(order.filter((id) => byId.has(id)));
-    const g = groups.map((x) => x.filter((id) => have.has(id))).filter((x) => x.length);
-    const placed = new Set(g.flat());
-    const extra = order.filter((id) => have.has(id) && !placed.has(id));
-    return extra.length ? [...g, extra] : g;
+    return groups.map((x) => x.filter((id) => have.has(id))).filter((x) => x.length);
   }, [groups, order, byId]);
+  const loose = useMemo(() => {
+    const placed = new Set(userGroups.flat());
+    return order.filter((id) => byId.has(id) && !placed.has(id));
+  }, [userGroups, order, byId]);
+  const liveGroups = useMemo(() => (userGroups.length ? (loose.length ? [...userGroups, loose] : userGroups) : null), [userGroups, loose]);
   const wildRank = table?.wildRank ?? null;
   // blocks under the hand: your groups, or (plain row) any neighbouring cards that make a meld
   const segments = useMemo(() => segmentHand(liveGroups, order.filter((id) => byId.has(id)), byId, wildRank), [liveGroups, order, byId, wildRank]);
@@ -280,16 +284,9 @@ export default function GameScreen() {
   const hand = useMemo(() => shownOrder.map((id) => byId.get(id)).filter(Boolean) as Card[], [shownOrder, byId]);
   const isWild = (c: Card) => c.rank === 'JK' || (!!wildRank && c.rank === wildRank);
 
-  // points left in your hand, worked out just after the cards settle so taps and animations stay smooth
   const handKey = hand.map((c) => c.id).sort().join(',');
-  const [myPoints, setMyPoints] = useState<number | null>(null);
-  useEffect(() => {
-    if (hand.length < 13) return;
-    const t = setTimeout(() => setMyPoints(pointsLeft(hand, wildRank)), 60);
-    return () => clearTimeout(t);
-    // hand order doesn't change the points; only which cards you hold
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [handKey, wildRank]);
+  // points as YOU have arranged the cards: only your valid groups are safe
+  const myPoints = useMemo(() => (hand.length >= 13 ? arrangedPoints(segments, byId, wildRank) : null), [segments, byId, wildRank, hand.length]);
   // declare hint: would these cards make a valid show? (worked out just after the cards settle)
   const [declareHint, setDeclareHint] = useState<{ ok: boolean; text: string } | null>(null);
   const selKey = selected.join(',');
@@ -357,13 +354,17 @@ export default function GameScreen() {
     const target = ids[to];
     const after = finalX > pos[to].x;
     tap('light');
-    if (liveGroups) {
-      // move the card into the group it was dropped on, at that spot
-      const next = liveGroups.map((g) => g.filter((x) => x !== id));
+    if (userGroups.length) {
+      const next = userGroups.map((g) => g.filter((x) => x !== id));
       const gi = next.findIndex((g) => g.includes(target));
-      if (gi >= 0) next[gi].splice(next[gi].indexOf(target) + (after ? 1 : 0), 0, id);
+      if (gi >= 0) {
+        // dropped on one of your groups: the card joins it at that spot
+        next[gi].splice(next[gi].indexOf(target) + (after ? 1 : 0), 0, id);
+        setGroups(next.filter((g) => g.length));
+        return;
+      }
+      // dropped among the loose cards: it leaves its group and becomes loose there
       setGroups(next.filter((g) => g.length));
-      return;
     }
     setOrder((o) => {
       const next = o.filter((x) => x !== id);
@@ -372,7 +373,7 @@ export default function GameScreen() {
       next.splice(t + (after ? 1 : 0), 0, id);
       return next;
     });
-  }, [layout, tap, liveGroups]);
+  }, [layout, tap, userGroups]);
 
   const doDraw = useCallback(async (from: 'deck' | 'open') => {
     if (!canDraw) return;
@@ -451,10 +452,10 @@ export default function GameScreen() {
   const selPos = selIdx >= 0 ? layout.pos[selIdx] : null;
   const makeGroup = () => {
     tap('light');
-    const base = liveGroups ?? [shownOrder];
     const picked = shownOrder.filter((id) => selected.includes(id));
-    const rest = base.map((g) => g.filter((id) => !selected.includes(id))).filter((g) => g.length);
-    setGroups([picked, ...rest]);
+    const rest = userGroups.map((g) => g.filter((id) => !selected.includes(id))).filter((g) => g.length);
+    // new group goes after your other groups, before the loose cards
+    setGroups([...rest, picked]);
     setSelected([]);
   };
   // drop costs less before you have drawn your first card
@@ -504,7 +505,13 @@ export default function GameScreen() {
         me={{ name: meName, initials: meCode, color: me?.color ?? '#1F6B4A', avatar: me?.avatar ?? null, photo: photoUri(me?.photoUrl), turnSeconds: myTurn && table.deadline && !dealing ? config?.turnSeconds ?? 30 : undefined }}
         dropLabel={table.entry ? `${dropPts} pts` : `${dropPts} pts`} canDrop={table.phase === 'playing' && !out && table.size > 1 && !dealing}
         onDrop={() => setDropOpen(true)}
-        onSort={() => { tap(); setGroups(null); setSelected([]); setOrder(sortCards(hand).map((c) => c.id)); }}
+        onSort={() => {
+          tap(); setSelected([]);
+          // with groups: sort only the loose cards and keep your groups; without: sort everything
+          const looseCards = loose.map((id) => byId.get(id)).filter(Boolean) as Card[];
+          const sorted = sortCards(looseCards).map((c) => c.id);
+          setOrder((o) => [...o.filter((id) => !loose.includes(id)), ...sorted]);
+        }}
         canGroup={selected.length >= 2}
         onGroup={() => { if (selected.length < 2) { flash('Tap 2 or more cards, then GROUP.'); return; } makeGroup(); }} />
       {bubble ? (

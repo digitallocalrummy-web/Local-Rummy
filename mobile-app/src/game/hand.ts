@@ -111,3 +111,22 @@ export function segmentHand(groups: string[][] | null, order: string[], byId: Ma
   if (loose.length) out.push({ ids: loose, kind: null });
   return out;
 }
+
+/**
+ * Points of the hand as the player has arranged it (not the best possible arrangement):
+ * only their valid groups are safe, under the usual pure / second-sequence rules. With 14 cards
+ * (after drawing) the highest loose card is left out, as it would be thrown.
+ */
+export function arrangedPoints(segments: Segment[], byId: Map<string, Card>, wildRank: string | null): number {
+  const w = (wildRank ?? null) as Rank | null;
+  const cardsOf = (ids: string[]) => ids.map((id) => byId.get(id)).filter(Boolean) as unknown as RCard[];
+  const melds = segments.filter((g) => g.kind && g.kind !== 'invalid').map((g) => ({ type: g.kind as 'pure' | 'impure' | 'set', cards: cardsOf(g.ids) }));
+  let dead = segments.filter((g) => !g.kind || g.kind === 'invalid').flatMap((g) => cardsOf(g.ids));
+  const total = melds.reduce((n, m) => n + m.cards.length, 0) + dead.length;
+  if (total > 13 && dead.length) {
+    let hi = 0;
+    dead.forEach((c, i) => { if (cardPoints(c, w) > cardPoints(dead[hi], w)) hi = i; });
+    dead = dead.filter((_, i) => i !== hi);
+  }
+  return scoreArrangement(melds, dead, w);
+}
