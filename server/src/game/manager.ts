@@ -26,6 +26,7 @@ import type { Server, Socket } from 'socket.io';
 import { verifyPlayer } from '../auth';
 import { configEvents, getConfig, MODE_IDS, publicConfig, type ModeId } from '../config';
 import { db, schema } from '../db';
+import { pushToPlayers } from '../push';
 import { InsufficientChips, moveChips } from '../wallet';
 import { Table, type TableEvent, type TableResult } from './table';
 
@@ -451,7 +452,10 @@ export function openCodeTable(row: CodeRow, notify = false): Table {
   if (row.allow.length) {
     db.query.players.findMany({ where: inArray(schema.players.code, row.allow) }).then((ps) => {
       t.invitees = ps.map((p) => ({ playerId: p.id, code: p.code, name: p.name, avatar: p.avatar, photo: photoPath(p) }));
-      if (notify) for (const i of t.invitees) io?.to(playerRoom(i.playerId)).emit('invite', invitePayload(t, row));
+      if (notify) {
+        for (const i of t.invitees) io?.to(playerRoom(i.playerId)).emit('invite', invitePayload(t, row));
+        pushInvite(t, row, t.invitees.map((i) => i.playerId));
+      }
       hooks.onChange(t);
     }).catch((e) => console.error('invitees failed', e));
   }
@@ -479,6 +483,14 @@ function invitePayload(t: Table, row: CodeRow) {
     id: row.id, code: `LR-${row.code}`, title: row.title, mode: row.mode, players: row.players, entry: row.entry,
     expiresAt: row.expiresAt, joined: t.humans.map((s) => ({ name: s.name, avatar: s.avatar ?? null, photo: s.photo ?? null })),
   };
+}
+
+/** Phone notification for an invitation, so players see it even with the app closed. */
+function pushInvite(t: Table, row: CodeRow, playerIds: string[]) {
+  const entry = row.entry ? `${row.entry.toLocaleString('en-IN')} chips entry` : 'free table';
+  const games = (row.games ?? 1) > 1 ? ` · best of ${row.games}` : '';
+  pushToPlayers(playerIds, row.title ? `You're invited: ${row.title}` : "You're invited to a Local Rummy table",
+    `Table LR-${row.code} · ${entry}${games}. Tap to join.`, { kind: 'invite', id: row.id }).catch(() => {});
 }
 
 /** Open invitations for a player (sent when their app connects). */
@@ -510,6 +522,7 @@ export function renotifyCodeTable(id: number): number {
     io?.to(playerRoom(i.playerId)).emit('invite', invitePayload(t, row));
     n += 1;
   }
+  pushInvite(t, row, t.invitees.filter((i) => !t.seatOf(i.playerId)).map((i) => i.playerId));
   hooks.onChange(t);
   return n;
 }

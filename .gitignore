@@ -12,3 +12,7 @@ mobile-app/ios/
 *.keystore
 *.jks
 .data/
+
+# Firebase (push notifications): never commit
+google-services.json
+*firebase-adminsdk*.json

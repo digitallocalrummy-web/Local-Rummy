@@ -8,6 +8,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Platform } from 'react-native';
 import { io, type Socket } from 'socket.io-client';
 import type { Card } from '../types';
+import { registerForPush } from './push';
 
 export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4000').replace(/\/$/, '');
 export const APP_VERSION = Constants.expoConfig?.version ?? '1.0.0';
@@ -229,6 +230,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }), []);
 
   const refreshMe = useCallback(async () => { setMe(await call<Me>('/api/me')); }, [call]);
+
+  // phone notifications (invitations, admin messages): register once per account after setup
+  const pushFor = useRef<string | null>(null);
+  const meId = me?.id ?? null, profileDone = !!me?.profileDone;
+  useEffect(() => {
+    if (!meId || !profileDone || pushFor.current === meId) return;
+    pushFor.current = meId;
+    registerForPush().then((token) => { if (token) call('/api/me', { method: 'PATCH', body: { pushToken: token } }).catch(() => {}); });
+  }, [meId, profileDone, call]);
 
   const value = useMemo<SessionValue>(() => ({
     status, error, me, config, banners, connected, table, notice, invites, lastResult, rejoinUntil,

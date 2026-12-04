@@ -115,6 +115,8 @@ export async function playerRoutes(app: FastifyInstance) {
       const set: Partial<typeof schema.players.$inferInsert> = { ...rest };
       if (photo) { set.photo = photo; set.photoVersion = sql`${schema.players.photoVersion} + 1` as unknown as number; }
       else if (removePhoto) set.photo = null;
+      // one phone = one account for notifications (a phone that switched accounts stops getting the old one's)
+      if (rest.pushToken) await db.update(schema.players).set({ pushToken: null }).where(and(eq(schema.players.pushToken, rest.pushToken), sql`${schema.players.id} <> ${req.player!.sub}`));
       const [p] = await db.update(schema.players).set(set).where(eq(schema.players.id, req.player!.sub)).returning();
       return publicPlayer(p);
     });

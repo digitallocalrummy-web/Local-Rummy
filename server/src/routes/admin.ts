@@ -391,7 +391,8 @@ export async function adminRoutes(app: FastifyInstance) {
     } as const;
     r.get('/api/admin/push', async () => {
       const counts = Object.fromEntries(await Promise.all(Object.entries(audiences).map(async ([k, w]) => {
-        const [c] = await db.select({ n: count() }).from(P).where(w);
+        // only phones that turned notifications on can receive them
+        const [c] = await db.select({ n: count() }).from(P).where(and(w, eq(P.status, 'active'), sql`${P.pushToken} is not null`));
         return [k, c.n];
       })));
       const history = await db.select().from(schema.pushMessages).orderBy(desc(schema.pushMessages.sentAt)).limit(20);

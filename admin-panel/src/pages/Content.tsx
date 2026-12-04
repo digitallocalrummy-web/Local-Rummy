@@ -59,7 +59,7 @@ export default function Content() {
           <form className="flex flex-col gap-3.5" onSubmit={(e) => { e.preventDefault(); send.mutate(); }}>
             <Field id="pt" label={`Title · ${p.title.length}/40`}><input id="pt" maxLength={40} value={p.title} onChange={(e) => { setP({ ...p, title: e.target.value }); setMsg(null); }} className={inputCls} /></Field>
             <Field id="pm" label={`Message · ${p.body.length}/120`}><textarea id="pm" maxLength={120} value={p.body} onChange={(e) => { setP({ ...p, body: e.target.value }); setMsg(null); }} className={inputCls + ' !h-20 resize-y py-2.5'} /></Field>
-            <Field id="pa" label="Send to"><select id="pa" value={p.audience} onChange={(e) => setP({ ...p, audience: e.target.value as any })} className={inputCls}>{AUD.map(([k, l]) => <option key={k} value={k}>{l} · {fmt(push.data?.counts?.[k])}</option>)}</select></Field>
+            <Field id="pa" label="Send to"><select id="pa" value={p.audience} onChange={(e) => setP({ ...p, audience: e.target.value as any })} className={inputCls}>{AUD.map(([k, l]) => <option key={k} value={k}>{l} · {fmt(push.data?.counts?.[k])} phone{push.data?.counts?.[k] === 1 ? '' : 's'}</option>)}</select></Field>
             {msg && <Toast tone={msg.tone}>{msg.text}</Toast>}
             <div><Button variant="gold" disabled={!canEdit || send.isPending || p.title.length < 2 || p.body.length < 2}>Send notification</Button></div>
             <span className="text-xs text-mute">Only players who allowed notifications in the app receive it.</span>
