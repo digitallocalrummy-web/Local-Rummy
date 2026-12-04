@@ -25,7 +25,7 @@ const suitOrder: Record<string, number> = { '♠': 0, '♥': 1, '♣': 2, '♦':
 const rankOrder = (r: string) => ({ A: 1, J: 11, Q: 12, K: 13, JK: 14 } as Record<string, number>)[r] ?? parseInt(r, 10);
 const sortCards = (cards: Card[]) => [...cards].sort((a, b) => suitOrder[a.suit] - suitOrder[b.suit] || rankOrder(a.rank) - rankOrder(b.rank));
 const emotes = ['Good luck!', 'Well played', 'Nice move', 'Hurry up!'];
-const label = (c: Card) => (c.rank === 'JK' ? 'Joker' : c.rank + c.suit);
+const label = (c?: Card | null) => (!c ? 'a card' : c.rank === 'JK' ? 'Joker' : c.rank + c.suit);
 
 /** Deal animation timing, the same as the web version (the server waits for it before the first turn). */
 const RIFFLE_MS = 960;
@@ -212,6 +212,14 @@ export default function GameScreen() {
     orderRef.current = next;
     setOrder(next);
   }, [serverHand, deal?.at]);
+
+  // a game of the match is over: clear the picked cards and any open declare panel
+  const between = !!table?.match?.between;
+  useEffect(() => {
+    if (!between) return;
+    const t = setTimeout(() => { setSelected([]); setDeclareOpen(false); setDropOpen(false); }, 0);
+    return () => clearTimeout(t);
+  }, [between]);
 
   // ---------- table events: deal animation, opponents' draws and throws, chat ----------
   useEffect(() => onEvent((e: TableEvent) => {
@@ -642,8 +650,8 @@ export default function GameScreen() {
 
       <AnimatedModal visible={declareOpen} title="DECLARE HAND?" onClose={() => setDeclareOpen(false)} width={460}>
         <Text style={{ fontFamily: fonts.ui, fontSize: 13 * st.k, lineHeight: 19 * st.k, color: colors.text, marginBottom: 16 * st.k }}>
-          {selected.length === 1
-            ? `You will throw ${label(hand.find((c) => c.id === selected[0]) ?? hand[0])} and show your other 13 cards. ${declareHint?.ok ? 'Your cards look valid.' : `Careful: ${declareHint?.text ?? 'they may not be valid.'}`} A wrong show costs 80 points.`
+          {selected.length === 1 && hand.some((c) => c.id === selected[0])
+            ? `You will throw ${label(hand.find((c) => c.id === selected[0])!)} and show your other 13 cards. ${declareHint?.ok ? 'Your cards look valid.' : `Careful: ${declareHint?.text ?? 'they may not be valid.'}`} A wrong show costs 80 points.`
             : 'First select the one card you want to throw. Your other 13 cards are then checked.'}
         </Text>
         <View style={{ flexDirection: 'row', gap: 12 * st.k }}>
