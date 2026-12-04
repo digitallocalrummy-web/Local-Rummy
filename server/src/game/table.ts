@@ -4,7 +4,7 @@
  */
 import { randomInt } from 'node:crypto';
 import {
-  arrange, bestDiscard, botWantsOpenCard, hardDiscard, hardWantsDrop, hardWantsOpen, buildShoe, checkDeclaration, decksFor, hasPureSequence, label, shuffle, sortHand,
+  arrange, bestDiscard, rankNumber, botWantsOpenCard, hardDiscard, hardWantsDrop, hardWantsOpen, buildShoe, checkDeclaration, decksFor, hasPureSequence, label, shuffle, sortHand,
   type Card, type Rank,
 } from '@local-rummy/rummy';
 import type { GameConfig, ModeId } from '../config';
@@ -52,6 +52,7 @@ export interface TableResult { winnerIdx: number | null; reason: string; seats: 
 
 export type TableEvent =
   | { type: 'dealt'; order: number[]; perSeat: number }
+  | { type: 'toss'; cards: { idx: number; card: Card }[]; order: number[] }
   | { type: 'wild'; card: Card | null }
   | { type: 'turn'; seat: number; deadline: number | null }
   | { type: 'drew'; seat: number; from: 'deck' | 'open'; card?: Card }
@@ -77,6 +78,9 @@ const BOT_NAMES = [
 ] as const;
 
 const cryptoRng = () => randomInt(0, 2 ** 32) / 2 ** 32;
+
+/** How long the toss cards stay on screen before the deal. */
+const TOSS_MS = 3800;
 
 export class Table {
   /** Short unique code, e.g. T-7K3QZ, shown in the app and admin and stored with chip moves. */
@@ -171,9 +175,28 @@ export class Table {
     return null;
   }
 
+  /** Toss before the deal: one face-up card each; the highest plays first and turns go high → low. */
+  toss: { idx: number; card: Card }[] | null = null;
+  /** Seat indexes in playing order (from the toss). */
+  turnOrder: number[] = [];
+
   private start() {
     this.phase = 'playing';
     this.startedAt = Date.now();
+    // toss: a fresh deck, one card each (no printed jokers); A is high, ties go ♠ > ♥ > ♦ > ♣
+    const tossDeck = shuffle(buildShoe(1, false), cryptoRng);
+    const SUIT_RANK: Record<string, number> = { '♠': 4, '♥': 3, '♦': 2, '♣': 1 };
+    const value = (c: Card) => (c.rank === 'A' ? 14 : rankNumber(c.rank)) * 10 + (SUIT_RANK[c.suit] ?? 0);
+    this.toss = this.seats.map((s) => ({ idx: s.idx, card: tossDeck.pop()! }));
+    this.turnOrder = [...this.toss].sort((a, b) => value(b.card) - value(a.card)).map((t) => t.idx);
+    this.hooks.onEvent(this, { type: 'toss', cards: this.toss, order: this.turnOrder });
+    this.hooks.onChange(this);
+    // let everyone see the toss, then deal
+    this.later(this.solo ? 0 : TOSS_MS, () => this.deal());
+  }
+
+  private deal() {
+    if (this.phase !== 'playing') return;
     this.deck = shuffle(buildShoe(decksFor(this.size), this.cfg.printedJokers), cryptoRng);
     for (let r = 0; r < 13; r++) for (const s of this.seats) s.hand.push(this.deck.pop()!);
     this.seats.forEach((s) => { s.hand = sortHand(s.hand); });
@@ -192,7 +215,7 @@ export class Table {
     const total = 13 * this.size;
     const gap = Math.max(16, Math.min(80, Math.round(2200 / total)));
     const dealMs = 2500 + total * gap; // matches the riffle + deal animation in the app
-    this.later(dealMs, () => this.beginTurn(randomInt(0, this.size)));
+    this.later(dealMs, () => this.beginTurn(this.turnOrder[0] ?? randomInt(0, this.size)));
   }
 
   private drawFromDeck(): Card {
@@ -237,8 +260,11 @@ export class Table {
   private nextTurn() {
     if (this.phase !== 'playing') return;
     if (this.active.length <= 1 && !this.solo) { this.finish(this.active[0]?.idx ?? null, 'others_dropped'); return; }
+    // turns follow the toss order (highest card first, then down)
+    const order = this.turnOrder.length === this.size ? this.turnOrder : this.seats.map((s) => s.idx);
+    const pos = order.indexOf(this.turn);
     for (let k = 1; k <= this.size; k++) {
-      const i = (this.turn + k) % this.size;
+      const i = order[(pos + k) % this.size];
       if (this.seats[i].status === 'playing') { this.later(this.seats[i].kind === 'bot' ? 200 : 100, () => this.beginTurn(i)); return; }
     }
   }
@@ -397,7 +423,8 @@ export class Table {
       if (this.turn !== idx || this.phase !== 'playing') return;
       // the next player's open-pile pickups show what they collect
       let next = null as Seat | null;
-      for (let k = 1; k < this.size && !next; k++) { const o = this.seats[(idx + k) % this.size]; if (o.status === 'playing') next = o; }
+      const ord = this.turnOrder.length === this.size ? this.turnOrder : this.seats.map((x) => x.idx);
+      for (let k = 1; k < this.size && !next; k++) { const o = this.seats[ord[(ord.indexOf(idx) + k) % this.size]]; if (o.status === 'playing') next = o; }
       const card = hard ? hardDiscard(s.hand, this.wildRank, next?.openPicks ?? []) : bestDiscard(s.hand, this.wildRank).card;
       const rest = s.hand.filter((c) => c.id !== card.id);
       if (arrange(rest, this.wildRank).valid) this.declare(idx, card.id);
@@ -462,6 +489,9 @@ export class Table {
       privateCode: this.privateCode,
       /** Admin code table: shows as an official table; autoStart tells players what to expect. */
       official: this.codeTableId != null,
+      /** The toss before the deal (one card each) and the playing order it gave. */
+      toss: this.toss,
+      turnOrder: this.turnOrder,
       autoStart: !this.holdStart,
       invitees: this.invitees.map((i) => ({ name: i.name, avatar: i.avatar, photo: i.photo, joined: !!this.seatOf(i.playerId), declined: !!i.declined })),
       host: this.hostId ? this.seats.findIndex((x) => x.playerId === this.hostId) : -1,

@@ -57,6 +57,8 @@ export interface TableView {
   invitees?: { name: string; avatar: string | null; photo: string | null; joined: boolean; declined: boolean }[];
   /** Admin code table: shown as an official table; autoStart false = the organiser presses Start. */
   official?: boolean; autoStart?: boolean;
+  /** Toss before the deal: one card each; turnOrder = seats from highest card to lowest. */
+  toss?: { idx: number; card: Card }[] | null; turnOrder?: number[];
   hand: Card[]; canDraw: boolean; canDiscard: boolean; seats: SeatView[];
   open: { card: Card; by: number } | null; recent: { card: Card; by: number }[]; deckCount: number;
   wild: Card | null; wildRank: string | null;

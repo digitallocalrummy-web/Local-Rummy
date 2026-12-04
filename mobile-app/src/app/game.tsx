@@ -12,6 +12,7 @@ import {
   FlyCard, Riffle, useStage, type Flight,
 } from '../game/Stage';
 import { WaitingRoom } from '../game/WaitingRoom';
+import { PlayingCard } from '../components/PlayingCard';
 import { BottomBar, C, ClassicDeck, ClassicOpen, ClassicSeat, ClassicTable, classicSeats, DiscardHistory, FinishSlot, GroupLabel, Icons, POS, RoundBtn, TopBar } from '../game/Classic';
 import { arrangedPoints, declareAdvice, groupInfo, segmentHand, type GroupKind } from '../game/hand';
 import { useLayout } from '../hooks/useLayout';
@@ -430,7 +431,7 @@ export default function GameScreen() {
   else if (dealing && tl && elapsed < tl.openLand + 600) status = `Wild joker is ${wildLabel}${table.wild && table.wild.rank !== 'JK' ? table.wild.suit : ''} · every ${wildLabel} is wild`;
   else if (table.phase === 'ended') status = 'Deal over';
   else if (out) status = 'You are out of this deal · watching';
-  else if (table.turn < 0) status = 'Dealing cards…';
+  else if (table.turn < 0) status = table.toss && hand.length === 0 && !dealing ? 'Toss for the first turn…' : 'Dealing cards…';
   else if (myTurn) status = table.canDraw ? 'Your turn · draw from the deck or open pile' : selected.length === 1 ? 'Tap Discard, or drag the card up onto the table' : 'Select one card to discard';
   else status = `${turnSeat?.name ?? 'Opponent'}’s turn · thinking…`;
   const hot = !dealing && !!turnSeat && !myTurn && table.phase === 'playing';
@@ -561,6 +562,30 @@ export default function GameScreen() {
         </Animated.View>
       ) : null}
 
+      {/* toss before the deal: one card each, highest plays first */}
+      {table.toss && table.phase === 'playing' && hand.length === 0 && !dealing ? (
+        <Animated.View entering={FadeIn.duration(250)} accessibilityLiveRegion="polite"
+          style={{ position: 'absolute', left: st.x(180), top: st.y(118), width: z(600), paddingVertical: z(10), paddingHorizontal: z(14), borderRadius: z(14), backgroundColor: 'rgba(10,8,20,0.88)', borderWidth: 1, borderColor: 'rgba(247,231,51,0.5)', alignItems: 'center', gap: z(8), zIndex: 60 }}>
+          <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(12), letterSpacing: z(1.5), color: C.yellow }}>TOSS · HIGHEST CARD PLAYS FIRST</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: z(10) }}>
+            {(table.turnOrder?.length ? table.turnOrder : table.toss.map((t) => t.idx)).map((idx, k) => {
+              const tc = table.toss!.find((t) => t.idx === idx);
+              const seat = table.seats[idx];
+              if (!tc || !seat) return null;
+              return (
+                <Animated.View key={idx} entering={FadeInUp.delay(120 * k).springify()} style={{ alignItems: 'center', gap: z(3), width: z(72) }}
+                  accessibilityLabel={`${k + 1}. ${idx === table.you ? 'You' : seat.name}: ${label(tc.card)}`}>
+                  <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(10), color: k === 0 ? C.yellow : 'rgba(255,255,255,0.6)' }}>{k === 0 ? '1st ★' : `${k + 1}${k === 1 ? 'nd' : k === 2 ? 'rd' : 'th'}`}</Text>
+                  <View style={{ borderRadius: z(6), borderWidth: k === 0 ? z(2.5) : 0, borderColor: C.yellow }}>
+                    <PlayingCard card={tc.card} width={z(46)} />
+                  </View>
+                  <Text numberOfLines={1} style={{ maxWidth: z(72), fontFamily: fonts.uiBold, fontSize: z(10), color: '#fff' }}>{idx === table.you ? 'You' : seat.name}</Text>
+                </Animated.View>
+              );
+            })}
+          </View>
+        </Animated.View>
+      ) : null}
       {dealing && elapsed < RIFFLE_MS ? <Riffle st={st} ms={RIFFLE_MS} /> : null}
       {dealFlights.map((f) => <FlyCard key={f.id} f={f} w={z(62)} />)}
       {dealing && tl && table.open ? (

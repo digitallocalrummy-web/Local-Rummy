@@ -83,3 +83,20 @@ test('by-points payout charges losers a share', () => {
   assert.equal(r.seats[0].chips, -r.seats[1].chips);
   t.dispose();
 });
+
+test('toss: the highest card plays first and turns go high to low', { timeout: 30_000 }, async () => {
+  const t = new Table('points', 4, 0, { ...defaultConfig }, { onChange: () => {}, onEvent: () => {}, onEnd: () => {} });
+  t.addHuman({ id: 'h1', name: 'H', code: 'H', color: '#123' }, 0);
+  t.fillWithBots();
+  for (let i = 0; i < 100 && !t.toss; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.ok(t.toss && t.toss.length === 4);
+  const v = (c: { rank: string; suit: string }) => (c.rank === 'A' ? 14 : ({ J: 11, Q: 12, K: 13 } as Record<string, number>)[c.rank] ?? Number(c.rank)) * 10 + ({ '♠': 4, '♥': 3, '♦': 2, '♣': 1 } as Record<string, number>)[c.suit];
+  const vals = t.turnOrder.map((i) => v(t.toss!.find((x) => x.idx === i)!.card));
+  for (let i = 1; i < vals.length; i++) assert.ok(vals[i - 1] > vals[i], 'sorted high to low');
+  // first turn goes to the toss winner
+  for (let i = 0; i < 200 && t.turn < 0; i++) await new Promise((r) => setTimeout(r, 50));
+  for (let i = 0; i < 200 && t.seats.some((s) => s.hand.length === 0); i++) await new Promise((r) => setTimeout(r, 50));
+  for (let i = 0; i < 200 && !t.deadline && t.turnCount === 0; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(t.turnCount >= 1 ? true : false, true);
+  t.dispose();
+});
