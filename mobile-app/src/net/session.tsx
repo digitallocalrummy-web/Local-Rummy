@@ -93,6 +93,8 @@ interface SessionValue {
   declineInvite: (inv: Invite) => void;
   /** The last finished deal, kept for the result screen. */
   lastResult: { result: TableResult; table: TableView } | null;
+  /** After the app restarts mid-game: until when (local ms) the player can still get back in. */
+  rejoinUntil: number | null;
   retry: () => void;
   refreshMe: () => Promise<void>;
   claimBonus: () => Promise<{ amount: number; chips: number }>;
@@ -146,6 +148,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [invites, setInvites] = useState<Invite[]>([]);
   const [table, setTable] = useState<TableView | null>(null);
   const [lastResult, setLastResult] = useState<SessionValue['lastResult']>(null);
+  const [rejoinUntil, setRejoinUntil] = useState<number | null>(null);
   const token = useRef<string | null>(null);
   const socket = useRef<Socket | null>(null);
   const listeners = useRef(new Set<(e: TableEvent) => void>());
@@ -187,7 +190,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         s.on('connect', () => {
           setConnected(true);
           // back to a running table after a dropped connection
-          s.emit('rejoin', {}, (r: Ack & { table?: TableView }) => { if (r.ok && r.table) { tableRef.current = r.table; setTable(r.table); } });
+          s.emit('rejoin', {}, (r: Ack & { table?: TableView; rejoinLeftMs?: number }) => {
+            if (r.ok && r.table) { tableRef.current = r.table; setTable(r.table); setRejoinUntil(Date.now() + (r.rejoinLeftMs ?? 90_000)); }
+          });
         });
         s.on('disconnect', () => setConnected(false));
         s.on('connect_error', () => setConnected(false));
@@ -224,7 +229,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const refreshMe = useCallback(async () => { setMe(await call<Me>('/api/me')); }, [call]);
 
   const value = useMemo<SessionValue>(() => ({
-    status, error, me, config, banners, connected, table, notice, invites, lastResult,
+    status, error, me, config, banners, connected, table, notice, invites, lastResult, rejoinUntil,
     retry: () => setAttempt((a) => a + 1),
     refreshMe,
     claimBonus: async () => {
@@ -278,7 +283,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     onEvent: (fn) => { listeners.current.add(fn); return () => { listeners.current.delete(fn); }; },
     sendTicket: async (t) => { await call('/api/tickets', { body: t }); },
     tickets: () => call<any[]>('/api/tickets'),
-  }), [status, error, me, config, banners, connected, table, notice, invites, lastResult, call, emit, refreshMe]);
+  }), [status, error, me, config, banners, connected, table, notice, invites, lastResult, rejoinUntil, call, emit, refreshMe]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

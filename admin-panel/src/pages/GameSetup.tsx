@@ -122,7 +122,7 @@ export default function GameSetup() {
               <NumIn id="d3" label="FULL" value={d.drops.full} onChange={(v) => c.edit((x) => { x.drops.full = Math.min(80, v); })} />
             </div>
           ))}
-          {rule('Hold a seat when a player disconnects', 'Their turn waits this long for them to come back, then plays automatically', <Stepper label="reconnect grace" value={d.reconnectGraceSeconds ?? 45} min={0} max={180} step={15} suffix="s" onChange={(v) => c.edit((x) => { x.reconnectGraceSeconds = v; })} />)}
+          {rule('Rejoin window', 'A player who disconnects can rejoin within this time (their turns auto-play meanwhile). After it, they are out of the game', <Stepper label="reconnect grace" value={d.reconnectGraceSeconds ?? 90} min={0} max={180} step={15} suffix="s" onChange={(v) => c.edit((x) => { x.reconnectGraceSeconds = v; })} />)}
           {rule('Minimum chips to play', 'Players with fewer chips than this cannot join any table (0 = no minimum)', <Stepper label="minimum chips" value={d.minChips ?? 0} min={0} max={1_000_000} step={500} onChange={(v) => c.edit((x) => { x.minChips = v; })} />)}
           {rule('Winner gets', 'All entries: every loser\'s full entry goes to the winner. By points: losers pay a share of the entry by their points', (
             <div role="radiogroup" aria-label="Winner gets" className="flex overflow-hidden rounded-lg border border-line">

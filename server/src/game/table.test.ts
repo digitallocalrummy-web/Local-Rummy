@@ -124,3 +124,31 @@ test('best of 3: three games are played, then the match winner takes the pot', {
   assert.deepEqual(t.result!.seats.map((x) => x.chips), [100, -100]);
   t.dispose();
 });
+
+test('best of 3: a player who never comes back between games loses the match', () => {
+  const ends: { winnerIdx: number | null }[] = [];
+  const t = new Table('points', 2, 100, { ...defaultConfig, payout: 'pot' }, { onChange: () => {}, onEvent: () => {}, onEnd: (_t, r) => ends.push(r) });
+  t.matchOf = 3;
+  t.addHuman({ id: 'r0', name: 'A', code: 'A', color: '#123' }, 100);
+  t.addHuman({ id: 'r1', name: 'B', code: 'B', color: '#123' }, 100);
+  t.finish(0, 'declared'); // A wins game 1
+  assert.equal(t.between, true);
+  t.removePlayer('r0'); // A is gone past the rejoin window
+  assert.equal(t.phase, 'ended');
+  assert.equal(ends.length, 1);
+  assert.equal(ends[0].winnerIdx, 1);
+  assert.deepEqual(t.result!.seats.map((x) => x.chips), [-100, 100]);
+  t.dispose();
+});
+
+test('a player removed mid-game is dropped and the other player wins', () => {
+  const ends: { winnerIdx: number | null }[] = [];
+  const t = new Table('points', 2, 100, { ...defaultConfig, payout: 'pot' }, { onChange: () => {}, onEvent: () => {}, onEnd: (_t, r) => ends.push(r) });
+  t.addHuman({ id: 'q0', name: 'A', code: 'A', color: '#123' }, 100);
+  t.addHuman({ id: 'q1', name: 'B', code: 'B', color: '#123' }, 100);
+  (t as unknown as { deal: () => void }).deal();
+  t.removePlayer('q1');
+  assert.equal(t.phase, 'ended');
+  assert.equal(ends[0].winnerIdx, 0);
+  t.dispose();
+});

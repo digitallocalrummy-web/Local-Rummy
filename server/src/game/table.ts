@@ -35,6 +35,8 @@ export interface Seat {
   connected: boolean;
   /** When this player's connection dropped (ms); cleared when they come back. */
   awaySince?: number;
+  /** When they last went away (kept after they come back, for the rejoin countdown). */
+  lastAwaySince?: number;
   /** Cards this player took from the open pile (hard bots avoid feeding them). */
   openPicks?: Card[];
   /** Turns this player has started in this deal. */
@@ -271,7 +273,7 @@ export class Table {
   /** Milliseconds left of a disconnected player's grace period. */
   private graceLeft(s: Seat) {
     if (s.connected || !s.awaySince) return 0;
-    return Math.max(0, (this.cfg.reconnectGraceSeconds ?? 45) * 1000 - (Date.now() - s.awaySince));
+    return Math.max(0, (this.cfg.reconnectGraceSeconds ?? 90) * 1000 - (Date.now() - s.awaySince));
   }
 
   private nextTurn() {
@@ -402,6 +404,38 @@ export class Table {
     return null;
   }
 
+  /** Milliseconds a returning player has left to get back into the game. */
+  rejoinLeftMs(playerId: string) {
+    const s = this.seatOf(playerId);
+    const since = s?.awaySince ?? s?.lastAwaySince ?? Date.now();
+    return Math.max(0, (this.cfg.reconnectGraceSeconds ?? 90) * 1000 - (Date.now() - since));
+  }
+
+  /** Set while a match ends early between games (its last game is already scored). */
+  private closing = false;
+
+  /**
+   * A player who left, or stayed away past the rejoin window: out of this game and the
+   * rest of the match. Ends the match if fewer than two players are left.
+   */
+  removePlayer(playerId: string) {
+    const s = this.seatOf(playerId);
+    if (!s || s.status === 'left' || this.phase !== 'playing') return;
+    if (this.solo) { this.finish(null, 'left'); return; }
+    if (!this.between && s.status === 'playing') this.drop(s.idx);
+    s.status = 'left';
+    if (this.phase === 'playing' && this.between) {
+      const stillIn = this.seats.filter((x) => x.status !== 'left');
+      if (stillIn.length < 2) {
+        this.closing = true;
+        this.between = false;
+        this.finish(stillIn[0]?.idx ?? null, 'others_left');
+        return;
+      }
+    }
+    this.hooks.onChange(this);
+  }
+
   chat(idx: number, text: string) {
     if (!this.cfg.quickChat) return;
     this.hooks.onEvent(this, { type: 'chat', seat: idx, text: text.slice(0, 40) });
@@ -411,6 +445,7 @@ export class Table {
     const s = this.seatOf(playerId);
     if (!s || s.connected === on) { if (s) this.hooks.onChange(this); return; }
     s.connected = on;
+    if (on) s.lastAwaySince = s.awaySince;
     s.awaySince = on ? undefined : Date.now();
     // their turn right now: hold it for the grace period, or back to a normal turn once they return
     if (this.phase === 'playing' && this.turn === s.idx && this.deadline) {
@@ -470,7 +505,7 @@ export class Table {
 
     // best of N: keep score and play the next game, unless this was the last one
     const match = this.matchOf > 1 && reason !== 'cancelled';
-    if (match) {
+    if (match && !this.closing) {
       for (const g of game) {
         this.matchPoints[g.s.idx] = (this.matchPoints[g.s.idx] ?? 0) + g.points;
         this.matchWins[g.s.idx] = (this.matchWins[g.s.idx] ?? 0) + (g.won ? 1 : 0);
@@ -576,7 +611,7 @@ export class Table {
         idx: s.idx, name: s.name, code: s.code, color: s.color, avatar: s.avatar ?? null, photo: s.photo ?? null, isBot: s.kind === 'bot',
         cards: s.hand.length, status: s.status, lastThrown: s.lastThrown ?? null, connected: s.connected,
         /** While disconnected: until when their seat is held (ms). */
-        reconnectUntil: s.connected || !s.awaySince ? null : s.awaySince + (this.cfg.reconnectGraceSeconds ?? 45) * 1000,
+        reconnectUntil: s.connected || !s.awaySince ? null : s.awaySince + (this.cfg.reconnectGraceSeconds ?? 90) * 1000,
       })),
       open: this.pile[this.pile.length - 1] ?? null,
       recent: this.pile.slice(-4).map((p) => ({ card: p.card, by: p.by })),

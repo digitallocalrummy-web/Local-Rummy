@@ -15,7 +15,7 @@ export const configSchema = z.object({
   turnSeconds: z.number().int().min(10).max(120),
   autoDropAfter: z.number().int().min(1).max(10),
   /** Seconds a disconnected player's seat is held (their turn waits) before auto-play. */
-  reconnectGraceSeconds: z.number().int().min(0).max(180).default(45),
+  reconnectGraceSeconds: z.number().int().min(0).max(180).default(90),
   /** How well the AI players play. */
   botLevel: z.enum(['easy', 'hard']).default('hard'),
   /** A player needs at least this many chips to join any table (0 = no minimum). */
@@ -45,7 +45,7 @@ export const defaultConfig: GameConfig = {
   },
   turnSeconds: 30,
   autoDropAfter: 3,
-  reconnectGraceSeconds: 45,
+  reconnectGraceSeconds: 90,
   botLevel: 'hard',
   minChips: 0,
   payout: 'pot',

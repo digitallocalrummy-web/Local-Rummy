@@ -4,6 +4,7 @@ import { Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold, Manrope_800Ext
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import { InvitePopup } from '../components/InvitePopup';
+import { RejoinPopup } from '../components/RejoinPopup';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -63,6 +64,8 @@ export default function RootLayout() {
           </Stack>
           {/* admin invitations pop up over any screen */}
           <InvitePopup />
+          {/* app restarted mid-game: back to the table within the rejoin window */}
+          <RejoinPopup />
           </SessionProvider>
         </SettingsProvider>
       </SafeAreaProvider>

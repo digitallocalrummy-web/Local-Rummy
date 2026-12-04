@@ -1,12 +1,13 @@
 
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Platform, Pressable, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeInUp, FadeOutUp } from 'react-native-reanimated';
 import { AnimatedModal } from '../components/AnimatedModal';
 import { formatChips } from '../components/ChipBalance';
 import { GameButton } from '../components/GameButton';
 import { MODE_LABEL } from '../components/TableSetup';
+import { CARD_RATIO } from '../components/PlayingCard';
 import { HandCard } from '../game/HandCard';
 import {
   FlyCard, Riffle, useStage, type Flight,
@@ -45,31 +46,35 @@ const HAND_X0 = POS.handX0, HAND_AREA = POS.handArea;
 const ROW_TOP = POS.handY;
 
 /**
- * Hand positions in stage units (left edge of each card). `groupOf[i]` is the group of card i;
- * a new group starts a little gap to the right so groups read as separate blocks.
+ * Hand positions in stage units (left edge of each card) and the card width. `groupOf[i]` is
+ * the group of card i; a new group starts after the previous group's last card, fully visible,
+ * plus a small gap. With many groups the cards get a little smaller instead of hiding their corners.
  */
 function handXs(n: number, groupOf: number[] | null, maxStep = 44, gap = 10) {
-  // each group is a tight fan; the next group starts after the last card of the previous one,
-  // fully visible, plus a small gap (so finished sequences stand apart)
   let breaks = 0;
   if (groupOf) for (let i = 1; i < n; i++) if (groupOf[i] !== groupOf[i - 1]) breaks++;
   const inner = Math.max(0, n - 1 - breaks); // card-to-card steps inside groups
-  const fixed = (breaks + 1) * HAND_W + breaks * gap;
-  let step = inner ? Math.min(maxStep, (HAND_AREA - fixed) / inner) : maxStep;
-  let jump = HAND_W + gap;
-  if (step < 22) {
-    // too many groups to show every last card whole: squeeze the jumps too
-    step = 22;
-    jump = Math.max(step + 4, (HAND_AREA - HAND_W - inner * step) / Math.max(1, breaks));
+  // widest card (up to the normal size) that still shows at least 36% of each card in a group
+  const MIN_W = 62, SHOW = 0.36;
+  const fit = (HAND_AREA - breaks * gap) / (breaks + 1 + SHOW * inner);
+  const w = Math.max(MIN_W, Math.min(HAND_W, fit));
+  const fixed = (breaks + 1) * w + breaks * gap;
+  let step = inner ? Math.min(maxStep * (w / HAND_W), (HAND_AREA - fixed) / inner) : maxStep;
+  let jump = w + gap;
+  const minStep = w * 0.3;
+  if (step < minStep) {
+    // still too many groups: squeeze the jumps between groups too
+    step = minStep;
+    jump = Math.max(step + 4, (HAND_AREA - w - inner * step) / Math.max(1, breaks));
   }
-  const total = inner * step + breaks * jump + HAND_W;
+  const total = inner * step + breaks * jump + w;
   let x = HAND_X0 + Math.max(0, (HAND_AREA - total) / 2);
-  const out: number[] = [];
+  const xs: number[] = [];
   for (let i = 0; i < n; i++) {
     if (i > 0) x += groupOf && groupOf[i] !== groupOf[i - 1] ? jump : step;
-    out.push(x);
+    xs.push(x);
   }
-  return out;
+  return { xs, w };
 }
 
 
@@ -90,7 +95,6 @@ export default function GameScreen() {
   const { table, notice, me, config, connected, draw, discard, declare, drop, leave, chat, onEvent, refresh } = useSession();
   const z = st.z;
   const cardW = z(POS.pileW);
-  const handW = z(HAND_W);
   const deckTL = useMemo(() => ({ x: st.x(POS.deck.x), y: st.y(POS.deck.y) }), [st.x, st.y]); // eslint-disable-line react-hooks/exhaustive-deps
   const openTL = useMemo(() => ({ x: st.x(POS.open.x), y: st.y(POS.open.y) }), [st.x, st.y, z]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -118,6 +122,24 @@ export default function GameScreen() {
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const later = useCallback((ms: number, fn: () => void) => { timers.current.push(setTimeout(fn, ms)); }, []);
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
+
+  // Android back button: never close the game straight away; close an open panel, else ask first
+  const backState = useRef({ any: false, close: () => {} });
+  useEffect(() => {
+    backState.current = {
+      any: leaveOpen || dropOpen || declareOpen || emoteOpen || historyOpen,
+      close: () => { setLeaveOpen(false); setDropOpen(false); setDeclareOpen(false); setEmoteOpen(false); setHistoryOpen(false); },
+    };
+  });
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (backState.current.any) backState.current.close();
+      else setLeaveOpen(true);
+      return true;
+    });
+    return () => sub.remove();
+  }, []);
   const flash = useCallback((msg: string, ms = 2600) => { setToast(msg); later(ms, () => setToast((t) => (t === msg ? null : t))); }, [later]);
 
   const tl = useMemo(() => (deal ? dealTimeline(deal.size) : null), [deal]);
@@ -270,16 +292,19 @@ export default function GameScreen() {
   const layout = useMemo(() => {
     const ids = segments.flatMap((g) => g.ids);
     const gof = segments.flatMap((g, gi) => g.ids.map(() => gi));
-    const xs = handXs(ids.length, gof);
-    const pos = ids.map((_, k) => ({ x: st.x(xs[k]), y: st.y(ROW_TOP) }));
+    const { xs, w } = handXs(ids.length, gof);
+    const cw = z(w);
+    // smaller cards keep their bottom edge in place, just above the group labels
+    const top = ROW_TOP + (HAND_W - w) * CARD_RATIO;
+    const pos = ids.map((_, k) => ({ x: st.x(xs[k]), y: st.y(top) }));
     const blocks: { key: string; x1: number; x2: number; kind: GroupKind | null; ids: string[] }[] = [];
     let i = 0;
     for (const g of segments) {
-      blocks.push({ key: g.ids.join('-'), x1: pos[i].x, x2: pos[i + g.ids.length - 1].x + handW, kind: g.kind, ids: g.ids });
+      blocks.push({ key: g.ids.join('-'), x1: pos[i].x, x2: pos[i + g.ids.length - 1].x + cw, kind: g.kind, ids: g.ids });
       i += g.ids.length;
     }
-    return { ids, pos, blocks };
-  }, [segments, st, handW]);
+    return { ids, pos, blocks, cw };
+  }, [segments, st, z]);
   const shownOrder = layout.ids;
   const hand = useMemo(() => shownOrder.map((id) => byId.get(id)).filter(Boolean) as Card[], [shownOrder, byId]);
   const isWild = (c: Card) => c.rank === 'JK' || (!!wildRank && c.rank === wildRank);
@@ -534,7 +559,7 @@ export default function GameScreen() {
           index={i}
           x={layout.pos[i]?.x ?? st.x(150)}
           y={layout.pos[i]?.y ?? st.y(ROW_TOP)}
-          width={handW}
+          width={layout.cw}
           lift={z(16)}
           selected={selected.includes(card.id)}
           wild={isWild(card)}
@@ -552,7 +577,7 @@ export default function GameScreen() {
 
       {/* actions over the selected card */}
       {selPos && table.canDiscard && !discardingId ? (
-        <Animated.View entering={FadeIn.duration(150)} style={{ position: 'absolute', left: selPos.x + handW / 2 - z(64), top: selPos.y - z(16) - z(30), width: z(128), flexDirection: 'row', justifyContent: 'center', gap: z(6), zIndex: 80, elevation: 30 }}>
+        <Animated.View entering={FadeIn.duration(150)} style={{ position: 'absolute', left: selPos.x + layout.cw / 2 - z(64), top: selPos.y - z(16) - z(30), width: z(128), flexDirection: 'row', justifyContent: 'center', gap: z(6), zIndex: 80, elevation: 30 }}>
           <Pressable onPress={() => { if (canDiscard) setDiscardingId(selected[0]); }} accessibilityRole="button" accessibilityLabel="Discard the selected card"
             style={({ pressed }) => ({ paddingHorizontal: z(10), height: z(24), borderRadius: z(12), backgroundColor: '#E8452C', borderWidth: 1, borderColor: '#fff', justifyContent: 'center', transform: [{ scale: pressed ? 0.94 : 1 }] })}>
             <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(10.5), color: '#fff' }}>DISCARD</Text>
@@ -627,16 +652,17 @@ export default function GameScreen() {
         </View>
       </AnimatedModal>
 
-      <AnimatedModal visible={leaveOpen} title="LEAVE TABLE?" onClose={() => setLeaveOpen(false)} width={440}>
+      <AnimatedModal visible={leaveOpen} title={table.phase === 'playing' ? 'EXIT GAME?' : 'LEAVE TABLE?'} onClose={() => setLeaveOpen(false)} width={440}>
         <Text style={{ fontFamily: fonts.ui, fontSize: 13 * st.k, lineHeight: 19 * st.k, color: colors.text, marginBottom: 16 * st.k }}>
-          {table.phase === 'playing' && !out ? `Leaving now counts as a drop (${table.entry ? 'you pay the drop points' : 'free table'}).` : 'You can leave this table now.'}
+          {table.phase === 'playing' && (table.match?.of ?? 1) > 1 ? `You will be out of this game and the rest of the match (best of ${table.match!.of})${table.entry ? ' and lose your entry' : ''}.`
+            : table.phase === 'playing' && !out ? `Leaving now counts as a drop (${table.entry ? 'you pay the drop points' : 'free table'}).` : 'You can leave this table now.'}
         </Text>
         <View style={{ flexDirection: 'row', gap: 12 * st.k }}>
           <GameButton s={st.k} variant="outline" label="Stay" style={{ flex: 1 }} onPress={() => setLeaveOpen(false)} />
           {table.phase === 'playing' && !out && table.size > 1 ? (
             <GameButton s={st.k} variant="outline" label="Drop, keep watching" style={{ flex: 1.3 }} onPress={async () => { setLeaveOpen(false); const r = await drop(); if (!r.ok) flash(r.error ?? 'Could not drop'); }} />
           ) : null}
-          <GameButton s={st.k} variant="danger" label="Leave" style={{ flex: 1 }} onPress={exit} />
+          <GameButton s={st.k} variant="danger" label={table.phase === 'playing' ? 'Exit game' : 'Leave'} style={{ flex: 1 }} onPress={exit} />
         </View>
       </AnimatedModal>
 

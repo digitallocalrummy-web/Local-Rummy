@@ -297,7 +297,7 @@ export function attachSockets(server: Server) {
       if (!cur) return done({ ok: false, error: 'No running table.' });
       socket.join(room(cur.t));
       cur.t.setConnected(playerId, true);
-      done({ ok: true, table: cur.t.view(cur.s.idx) });
+      done({ ok: true, table: cur.t.view(cur.s.idx), rejoinLeftMs: cur.t.rejoinLeftMs(playerId) });
     });
 
     const act = (name: string, fn: (t: Table, idx: number, msg: any) => string | null) => {
@@ -320,9 +320,9 @@ export function attachSockets(server: Server) {
       const t = current();
       if (!t) return done({ ok: true });
       if (t.phase === 'waiting') await leaveWaiting(playerId, t);
-      else if (t.phase === 'playing') { const s = t.seatOf(playerId); if (s) t.drop(s.idx); }
+      else if (t.phase === 'playing') t.removePlayer(playerId);
       socket.leave(room(t));
-      if (t.phase === 'ended') playerTable.delete(playerId);
+      if (t.phase !== 'waiting') playerTable.delete(playerId);
       done({ ok: true });
     });
 
@@ -343,13 +343,23 @@ export function attachSockets(server: Server) {
       t.setConnected(playerId, false);
       if (t.phase === 'waiting') {
         // hold their seat for the grace period; leave only if they don't come back
-        const graceMs = (getConfig().reconnectGraceSeconds ?? 45) * 1000;
+        const graceMs = (getConfig().reconnectGraceSeconds ?? 90) * 1000;
         setTimeout(async () => {
           const back = (await io!.in(playerRoom(playerId)).fetchSockets()).length > 0;
           if (!back && t.phase === 'waiting' && t.seatOf(playerId)) await leaveWaiting(playerId, t).catch(() => {});
         }, graceMs);
       }
-      // while playing: their turn waits for the grace period, then auto-plays until they return
+      else if (t.phase === 'playing') {
+        // their turns auto-play meanwhile; past the rejoin window they are out of the game
+        const graceMs = (getConfig().reconnectGraceSeconds ?? 90) * 1000;
+        setTimeout(async () => {
+          const back = (await io!.in(playerRoom(playerId)).fetchSockets()).length > 0;
+          const s = t.seatOf(playerId);
+          if (back || !s || s.connected || t.phase !== 'playing' || Date.now() - (s.awaySince ?? 0) < graceMs) return;
+          t.removePlayer(playerId);
+          if (playerTable.get(playerId) === t.id) playerTable.delete(playerId);
+        }, graceMs + 500);
+      }
     });
   });
 }
