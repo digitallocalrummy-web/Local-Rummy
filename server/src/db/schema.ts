@@ -74,6 +74,9 @@ export const games = pgTable('games', {
   endedAt: timestamp('ended_at', { withTimezone: true }).notNull().defaultNow(),
   endReason: text('end_reason').notNull(),
   results: jsonb('results').notNull(),
+  /** Chips the losers paid in total, and the platform fee kept from it. */
+  pot: integer('pot').notNull().default(0),
+  fee: integer('fee').notNull().default(0),
 }, (t) => [index('games_ended_idx').on(t.endedAt)]);
 
 export const gamePlayers = pgTable('game_players', {

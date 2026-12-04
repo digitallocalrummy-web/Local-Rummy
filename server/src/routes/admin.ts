@@ -300,17 +300,20 @@ export async function adminRoutes(app: FastifyInstance) {
     // ---------- chips ----------
     r.get('/api/admin/chips', async () => {
       const today = startOfIstDay();
-      const [[wallets], [zero], byType, log] = await Promise.all([
+      const [[wallets], [zero], byType, log, [feeToday], [feeAll]] = await Promise.all([
         db.select({ total: sum(P.chips) }).from(P),
         db.select({ n: count() }).from(P).where(lt(P.chips, 50)),
         db.select({ type: schema.chipTxs.type, total: sum(schema.chipTxs.amount) }).from(schema.chipTxs).where(gte(schema.chipTxs.createdAt, today)).groupBy(schema.chipTxs.type),
         db.select({ tx: schema.chipTxs, name: P.name, code: P.code, admin: schema.admins.name }).from(schema.chipTxs)
           .innerJoin(P, eq(P.id, schema.chipTxs.playerId)).leftJoin(schema.admins, eq(schema.admins.id, schema.chipTxs.adminId))
           .orderBy(desc(schema.chipTxs.createdAt)).limit(30),
+        db.select({ fee: sum(schema.games.fee), pot: sum(schema.games.pot), n: count() }).from(schema.games).where(and(gte(schema.games.endedAt, today), sql`${schema.games.fee} > 0`)),
+        db.select({ fee: sum(schema.games.fee) }).from(schema.games),
       ]);
       const t = (k: string) => Number(byType.find((b) => b.type === k)?.total ?? 0);
       return {
         inWallets: Number(wallets.total ?? 0), zeroChips: zero.n,
+        feeToday: Number(feeToday?.fee ?? 0), feeGamesToday: feeToday?.n ?? 0, potToday: Number(feeToday?.pot ?? 0), feeAllTime: Number(feeAll?.fee ?? 0),
         bonusToday: t('daily_bonus') + t('welcome') + t('refill'), entriesToday: -t('entry'), grantsToday: t('admin_grant') + t('admin_remove'),
         log: log.map((l) => ({ id: l.tx.id, at: l.tx.createdAt, player: l.name, code: l.code, type: l.tx.type, amount: l.tx.amount, note: l.tx.note, by: l.admin ?? (l.tx.tableCode ? 'Game' : 'System'), table: l.tx.tableCode })),
       };

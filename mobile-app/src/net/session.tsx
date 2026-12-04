@@ -49,7 +49,9 @@ export interface SeatView {
 export interface SeatResult { idx: number; name: string; code: string; color: string; avatar?: string | null; photo?: string | null; kind: 'human' | 'bot'; points: number; chips: number; won: boolean; status: string; melds?: Card[][];
   /** The player's whole hand at the end, grouped: melds, then leftover cards (type 'none'). */
   groups?: { type: 'pure' | 'impure' | 'set' | 'none'; cards: Card[] }[] }
-export interface TableResult { winnerIdx: number | null; reason: string; seats: SeatResult[]; wild?: Card | null; match?: { of: number; played: number; wins: number[] } }
+export interface TableResult { winnerIdx: number | null; reason: string; seats: SeatResult[]; wild?: Card | null; match?: { of: number; played: number; wins: number[] };
+  /** What the losers paid in total and the platform fee kept from it (the winner gets pot - fee). */
+  pot?: number; fee?: number; feePercent?: number }
 export interface TableView {
   id: string; mode: ModeId; size: number; entry: number; phase: 'waiting' | 'playing' | 'ended'; you: number;
   /** Play with Friends: the code to share, and which seat is the host (-1 for public tables). */

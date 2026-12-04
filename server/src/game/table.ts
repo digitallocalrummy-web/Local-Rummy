@@ -54,6 +54,8 @@ export interface TableResult {
   winnerIdx: number | null; reason: string; seats: SeatResult[]; wild: Card | null;
   /** Best-of-N match: games played and games won per seat (points are then match totals). */
   match?: { of: number; played: number; wins: number[] };
+  /** What the losers paid in total, and the platform fee kept from it (the winner gets pot - fee). */
+  pot?: number; fee?: number; feePercent?: number;
 }
 /** Short summary of one game inside a match, shown between games. */
 export interface DealSummary { deal: number; winnerIdx: number | null; winnerName: string | null; points: { idx: number; points: number }[] }
@@ -545,9 +547,14 @@ export class Table {
       return { idx: s.idx, name: s.name, code: s.code, color: s.color, avatar: s.avatar ?? null, photo: s.photo ?? null, kind: s.kind, playerId: s.playerId, points, chips: -pay, won, status: s.status, melds, groups };
     });
     const winnerSeat = seats.find((r) => r.won);
-    if (winnerSeat) winnerSeat.chips = seats.reduce((sum, r) => sum + (r.won ? 0 : -r.chips), 0);
+    const pot = seats.reduce((sum, r) => sum + (r.won ? 0 : -r.chips), 0);
+    // the platform keeps its fee from the losers' chips; the winner gets the rest
+    const feePercent = this.cfg.feePercent ?? 0;
+    const fee = winnerSeat && pot > 0 ? Math.min(pot, Math.round((pot * feePercent) / 100)) : 0;
+    if (winnerSeat) winnerSeat.chips = pot - fee;
     this.result = {
       winnerIdx: finalWinner, reason, seats, wild: this.wild,
+      ...(pot > 0 && winnerSeat ? { pot, fee, feePercent } : {}),
       ...(this.matchOf > 1 ? { match: { of: this.matchOf, played: this.matchDeal, wins: this.seats.map((x) => this.matchWins[x.idx] ?? 0) } } : {}),
     };
     this.hooks.onEvent(this, { type: 'ended', result: this.result });

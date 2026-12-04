@@ -19,6 +19,7 @@ export default function Chips() {
         <Kpi label="Chips in player wallets" value={short(q.data?.inWallets ?? 0)} />
         <Kpi label="Given free today" value={<span className="text-ok">+{short(q.data?.bonusToday ?? 0)}</span>} sub="Welcome, daily bonus and refills" />
         <Kpi label="Spent on table entries today" value={short(q.data?.entriesToday ?? 0)} />
+        <Kpi label="Platform fee earned today" value={<span className="text-gold2">{short(q.data?.feeToday ?? 0)}</span>} sub={`${fmt(q.data?.feeGamesToday ?? 0)} games · ${fmt(q.data?.feeAllTime ?? 0)} all time`} />
         <Kpi label="Players under 50 chips" value={<span className="text-warn">{fmt(q.data?.zeroChips)}</span>} />
       </section>
       {d && (

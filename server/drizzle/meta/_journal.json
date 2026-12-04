@@ -36,6 +36,13 @@
       "when": 1796380686928,
       "tag": "0004_games",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796388390443,
+      "tag": "0005_fee",
+      "breakpoints": true
     }
   ]
 }

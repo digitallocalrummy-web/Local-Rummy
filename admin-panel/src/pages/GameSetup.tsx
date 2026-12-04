@@ -9,7 +9,7 @@ export type Config = {
   modes: Record<'points' | 'pool' | 'deals', { enabled: boolean; maxPlayers: number; entries: number[] }>;
   turnSeconds: number; autoDropAfter: number; drops: { first: number; middle: number; full: number };
   printedJokers: boolean; quickChat: boolean; maintenance: boolean; minAppVersion: string;
-  bonus: { day1: number; multipliers: number[] }; refill: number; welcome: number; botFillSeconds: number; friendsTables: boolean; reconnectGraceSeconds?: number; botLevel?: 'easy' | 'hard'; minChips?: number; payout?: 'pot' | 'points';
+  bonus: { day1: number; multipliers: number[] }; refill: number; welcome: number; botFillSeconds: number; friendsTables: boolean; reconnectGraceSeconds?: number; botLevel?: 'easy' | 'hard'; minChips?: number; payout?: 'pot' | 'points'; feePercent?: number;
 };
 
 const MODES = [
@@ -132,6 +132,10 @@ export default function GameSetup() {
               ))}
             </div>
           ))}
+          {rule('Platform fee', (() => {
+            const pct = d.feePercent ?? 0, pot = 3 * 200, fee = Math.round((pot * pct) / 100);
+            return `Kept from what the losers pay; the winner gets the rest. Example, 4 players at 200 entry: losers pay ${pot}, winner gets ${pot - fee}, platform keeps ${fee}`;
+          })(), <Stepper label="platform fee percent" value={d.feePercent ?? 0} min={0} max={50} step={1} suffix="%" onChange={(v) => c.edit((x) => { x.feePercent = v; })} />)}
           {rule('AI player strength', 'Hard: plays to declare fast, picks useful open cards, avoids feeding you, drops hopeless hands', (
             <div role="radiogroup" aria-label="AI player strength" className="flex overflow-hidden rounded-lg border border-line">
               {(['easy', 'hard'] as const).map((lv) => (

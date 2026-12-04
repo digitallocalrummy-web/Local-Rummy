@@ -70,7 +70,9 @@ async function settle(t: Table, r: TableResult) {
     if (!seat.playerId) continue;
     const back = cancelled ? seat.escrow : seat.escrow + res.chips;
     try {
-      if (back > 0) await moveChips(seat.playerId, back, res.won ? 'win' : 'refund', { tableCode: t.id, note: cancelled ? 'Deal cancelled by admin' : undefined });
+      const note = cancelled ? 'Deal cancelled by admin'
+        : res.won && r.fee ? `Won ${r.pot} chips, platform fee ${r.fee} (${r.feePercent}%)` : undefined;
+      if (back > 0) await moveChips(seat.playerId, back, res.won ? 'win' : 'refund', { tableCode: t.id, note });
       await db.update(schema.players).set({
         gamesPlayed: sql`${schema.players.gamesPlayed} + 1`,
         gamesWon: sql`${schema.players.gamesWon} + ${res.won ? 1 : 0}`,
@@ -85,7 +87,7 @@ async function settle(t: Table, r: TableResult) {
   const [g] = await db.insert(schema.games).values({
     tableCode: t.id, mode: t.mode, players: t.size, entry: t.entry,
     winnerName: winner?.name ?? null, winnerPlayerId: winner?.playerId ?? null,
-    startedAt: new Date(t.startedAt || t.createdAt), endReason: r.reason,
+    startedAt: new Date(t.startedAt || t.createdAt), endReason: r.reason, pot: r.pot ?? 0, fee: r.fee ?? 0,
     results: r.seats.map(({ melds: _m, ...rest }) => rest),
   }).returning({ id: schema.games.id });
   const humanRows = r.seats.filter((s) => s.playerId).map((s) => ({ gameId: g.id, playerId: s.playerId!, points: s.points, chips: cancelled ? 0 : s.chips, won: s.won }));
@@ -127,10 +129,10 @@ async function sitDown(p: typeof schema.players.$inferSelect, t: Table, fresh: b
   const entry = t.entry;
   // the admin's minimum balance to play
   const min = Math.max(t.cfg.minChips ?? 0, entry);
-  if (min > 0 && p.chips < min) throw new Error(`You need at least ${min.toLocaleString('en-IN')} chips to play. You have ${p.chips.toLocaleString('en-IN')}.`);
+  if (min > 0 && p.chips < min) throw new Error(`You don't have the minimum balance. This table needs ${min.toLocaleString('en-IN')} chips and you have ${p.chips.toLocaleString('en-IN')}.`);
   if (entry > 0) {
     try { await moveChips(p.id, -entry, 'entry', { tableCode: t.id, note: `${t.mode} · ${t.size} players${t.privateCode ? ' · private' : ''}` }); }
-    catch (e) { if (e instanceof InsufficientChips) throw new Error(`This table needs ${entry} chips.`); throw e; }
+    catch (e) { if (e instanceof InsufficientChips) throw new Error(`You don't have the minimum balance. This table needs ${entry.toLocaleString('en-IN')} chips.`); throw e; }
   }
   // the table may have filled up while the chips moved
   if (t.phase !== 'waiting' || t.isFull) {

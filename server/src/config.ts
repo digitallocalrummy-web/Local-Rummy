@@ -22,6 +22,8 @@ export const configSchema = z.object({
   minChips: z.number().int().min(0).max(10_000_000).default(0),
   /** How a deal pays out: 'pot' = the winner takes every loser's full entry; 'points' = losers pay by their points. */
   payout: z.enum(['pot', 'points']).default('pot'),
+  /** Platform fee: this percent of what the losers pay is kept by the platform; the winner gets the rest. */
+  feePercent: z.number().min(0).max(50).default(0),
   drops: z.object({ first: z.number().int().min(0).max(80), middle: z.number().int().min(0).max(80), full: z.number().int().min(0).max(80) }),
   printedJokers: z.boolean(),
   quickChat: z.boolean(),
@@ -49,6 +51,7 @@ export const defaultConfig: GameConfig = {
   botLevel: 'hard',
   minChips: 0,
   payout: 'pot',
+  feePercent: 0,
   drops: { first: 20, middle: 40, full: 80 },
   printedJokers: true,
   quickChat: true,

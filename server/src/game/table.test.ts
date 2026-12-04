@@ -152,3 +152,13 @@ test('a player removed mid-game is dropped and the other player wins', () => {
   assert.equal(ends[0].winnerIdx, 0);
   t.dispose();
 });
+
+test('platform fee: 4 players at 200, 25% fee → winner gets 450, platform keeps 150', () => {
+  const t = new Table('points', 4, 200, { ...defaultConfig, payout: 'pot', feePercent: 25 }, { onChange: () => {}, onEvent: () => {}, onEnd: () => {} });
+  for (let i = 0; i < 4; i++) t.addHuman({ id: 'f' + i, name: 'P' + i, code: 'P', color: '#123' }, 200);
+  t.finish(2, 'declared');
+  assert.deepEqual(t.result!.seats.map((x) => x.chips), [-200, -200, 450, -200]);
+  assert.equal(t.result!.pot, 600);
+  assert.equal(t.result!.fee, 150);
+  t.dispose();
+});

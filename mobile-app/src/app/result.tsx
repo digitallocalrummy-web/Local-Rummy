@@ -62,7 +62,14 @@ export default function Result() {
   // games the admin runs: a code table, or a deal the admin cancelled
   const adminRun = !!t?.official || result?.reason === 'cancelled';
   const small = resultRows.length > 5;
-  const resultStats = [
+  // with a platform fee: show the prize pool, the fee and what the winner really got
+  const fee = result?.fee ?? 0, pot = result?.pot ?? 0;
+  const resultStats = fee > 0 ? [
+    { label: 'Prize pool', value: formatChips(pot) },
+    { label: `Platform fee (${result?.feePercent ?? 0}%)`, value: `−${formatChips(fee)}` },
+    { label: 'Winner gets', value: formatChips(pot - fee) },
+    { label: 'Balance', value: formatChips(me?.chips ?? 0) },
+  ] : [
     { label: 'Players', value: String(t?.size ?? '—') },
     { label: 'Your points', value: String(mine?.points ?? '—') },
     { label: 'Balance', value: formatChips(me?.chips ?? 0) },
@@ -165,7 +172,7 @@ export default function Result() {
             </Animated.View>
           ))}
         </ScrollView>
-        <View style={{ width: 132 * s, borderLeftWidth: 1, borderLeftColor: 'rgba(232,198,106,0.2)', padding: 14 * s, paddingHorizontal: 16 * s, gap: 10 * s }}>
+        <View style={{ width: 132 * s, borderLeftWidth: 1, borderLeftColor: 'rgba(232,198,106,0.2)', padding: 14 * s, paddingHorizontal: 16 * s, gap: (fee > 0 ? 6 : 10) * s }}>
           <Text style={[styles.th, { fontSize: 9 * s }]}>GAME STATS</Text>
           {resultStats.map((st) => (
             <View key={st.label}>

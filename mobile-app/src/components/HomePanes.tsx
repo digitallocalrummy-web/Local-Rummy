@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { ScrollView, Text, TextInput, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { photoUri, useSession, type Invite } from '../net/session';
+import { AnimatedModal } from './AnimatedModal';
 import { useSettings } from '../state/settings';
 import { colors, fonts } from '../theme';
 import { formatChips } from './ChipBalance';
@@ -23,6 +24,9 @@ export function CodePane({ z }: { z: Z }) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // not enough chips for the table: a clear alert instead of a small line of text
+  const [lowBalance, setLowBalance] = useState<string | null>(null);
+  const fail = (msg: string) => { if (/minimum balance/i.test(msg)) { tap('medium'); setLowBalance(msg); } else setError(msg); };
   const ready = code.replace(/^LR-?/, '').length >= 4;
 
   const join = async () => {
@@ -30,7 +34,7 @@ export function CodePane({ z }: { z: Z }) {
     setBusy('code'); setError(null);
     const r = await joinPrivate(code);
     setBusy(null);
-    if (!r.ok) { setError(r.error ?? 'Could not join that table.'); return; }
+    if (!r.ok) { fail(r.error ?? 'Could not join that table.'); return; }
     tap('success');
     router.push('/game');
   };
@@ -38,7 +42,7 @@ export function CodePane({ z }: { z: Z }) {
     setBusy(`inv-${inv.id}`); setError(null);
     const r = await joinInvite(inv);
     setBusy(null);
-    if (!r.ok) { setError(r.error ?? 'Could not join this table.'); return; }
+    if (!r.ok) { fail(r.error ?? 'Could not join this table.'); return; }
     tap('success');
     router.push('/game');
   };
@@ -98,6 +102,11 @@ export function CodePane({ z }: { z: Z }) {
           </View>
         )}
       </View>
+      <AnimatedModal visible={!!lowBalance} title="NOT ENOUGH CHIPS" onClose={() => setLowBalance(null)} width={420}>
+        <Text accessibilityLiveRegion="assertive" style={{ fontFamily: fonts.uiBold, fontSize: z(14), lineHeight: z(20), color: '#fff', marginBottom: z(6) }}>{"You don't have the minimum balance."}</Text>
+        <Text style={{ fontFamily: fonts.ui, fontSize: z(12), lineHeight: z(18), color: colors.text, marginBottom: z(14) }}>{lowBalance?.replace(/^You don't have the minimum balance\.\s*/, '')} Collect your daily bonus or ask the organiser for chips, then try again.</Text>
+        <Pill z={z} label="OK" onPress={() => setLowBalance(null)} />
+      </AnimatedModal>
     </>
   );
 }
