@@ -55,9 +55,10 @@ test('when the timer runs out a card is thrown, the player stays in', { timeout:
   const t = new Table('points', 2, 0, cfg, { onChange: () => {}, onEvent: () => {}, onEnd: () => {} });
   t.addHuman({ id: 'p1', name: 'Asha', code: 'AS', color: '#123' }, 0);
   t.fillWithBots();
-  for (let i = 0; i < 200 && !(t.phase === 'playing' && t.turn === 0); i++) await new Promise((r) => setTimeout(r, 50));
-  // wait out one turn
-  await new Promise((r) => setTimeout(r, 1800));
+  for (let i = 0; i < 600 && !(t.phase === 'playing' && t.turn === 0 && t.deadline); i++) await new Promise((r) => setTimeout(r, 25));
+  assert.equal(t.turn, 0);
+  // wait out exactly one turn (1 s timer + the server's 0.3 s margin)
+  await new Promise((r) => setTimeout(r, 1500));
   const me = t.seats[0];
   assert.equal(me.status, 'playing');
   assert.equal(me.hand.length, 13);
