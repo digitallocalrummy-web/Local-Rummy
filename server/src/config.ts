@@ -18,6 +18,10 @@ export const configSchema = z.object({
   reconnectGraceSeconds: z.number().int().min(0).max(180).default(45),
   /** How well the AI players play. */
   botLevel: z.enum(['easy', 'hard']).default('hard'),
+  /** A player needs at least this many chips to join any table (0 = no minimum). */
+  minChips: z.number().int().min(0).max(10_000_000).default(0),
+  /** How a deal pays out: 'pot' = the winner takes every loser's full entry; 'points' = losers pay by their points. */
+  payout: z.enum(['pot', 'points']).default('pot'),
   drops: z.object({ first: z.number().int().min(0).max(80), middle: z.number().int().min(0).max(80), full: z.number().int().min(0).max(80) }),
   printedJokers: z.boolean(),
   quickChat: z.boolean(),
@@ -43,6 +47,8 @@ export const defaultConfig: GameConfig = {
   autoDropAfter: 3,
   reconnectGraceSeconds: 45,
   botLevel: 'hard',
+  minChips: 0,
+  payout: 'pot',
   drops: { first: 20, middle: 40, full: 80 },
   printedJokers: true,
   quickChat: true,

@@ -64,3 +64,22 @@ test('when the timer runs out a card is thrown, the player stays in', { timeout:
   assert.equal(me.missed, 1);
   t.dispose();
 });
+
+test('winner takes every loser\'s full entry (pot payout)', () => {
+  const t = new Table('points', 4, 100, { ...defaultConfig, payout: 'pot' }, { onChange: () => {}, onEvent: () => {}, onEnd: () => {} });
+  for (let i = 0; i < 4; i++) t.addHuman({ id: 'p' + i, name: 'P' + i, code: 'P' + i, color: '#123' }, 100);
+  t.finish(2, 'declared');
+  const r = t.result!;
+  assert.deepEqual(r.seats.map((s) => s.chips), [-100, -100, 300, -100]);
+  t.dispose();
+});
+
+test('by-points payout charges losers a share', () => {
+  const t = new Table('points', 2, 80, { ...defaultConfig, payout: 'points' }, { onChange: () => {}, onEvent: () => {}, onEnd: () => {} });
+  for (let i = 0; i < 2; i++) t.addHuman({ id: 'q' + i, name: 'Q' + i, code: 'Q' + i, color: '#123' }, 80);
+  t.finish(0, 'declared');
+  const r = t.result!;
+  assert.ok(r.seats[1].chips <= 0 && r.seats[1].chips >= -80);
+  assert.equal(r.seats[0].chips, -r.seats[1].chips);
+  t.dispose();
+});

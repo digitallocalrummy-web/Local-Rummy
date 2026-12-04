@@ -125,6 +125,9 @@ async function loadPlayer(playerId: string) {
 /** Takes the entry and sits the player down at `t`. Registers `t` if it is new. */
 async function sitDown(p: typeof schema.players.$inferSelect, t: Table, fresh: boolean) {
   const entry = t.entry;
+  // the admin's minimum balance to play
+  const min = Math.max(t.cfg.minChips ?? 0, entry);
+  if (min > 0 && p.chips < min) throw new Error(`You need at least ${min.toLocaleString('en-IN')} chips to play. You have ${p.chips.toLocaleString('en-IN')}.`);
   if (entry > 0) {
     try { await moveChips(p.id, -entry, 'entry', { tableCode: t.id, note: `${t.mode} · ${t.size} players${t.privateCode ? ' · private' : ''}` }); }
     catch (e) { if (e instanceof InsufficientChips) throw new Error(`This table needs ${entry} chips.`); throw e; }

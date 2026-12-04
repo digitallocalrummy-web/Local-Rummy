@@ -425,7 +425,10 @@ export class Table {
         if (s.dropPoints != null) points = s.dropPoints;
         else { points = a.points; melds = a.melds.map((m) => m.cards); }
       } else melds = a.melds.map((m) => m.cards);
-      const pay = this.entry && reason !== 'cancelled' ? Math.min(this.entry, Math.round((points * this.entry) / 80)) : 0;
+      // losers pay the winner: their whole entry ('pot'), or a share by points ('points')
+      const pay = !this.entry || reason === 'cancelled' || won ? 0
+        : (this.cfg.payout ?? 'pot') === 'pot' ? this.entry
+        : Math.min(this.entry, Math.round((points * this.entry) / 80));
       return { idx: s.idx, name: s.name, code: s.code, color: s.color, avatar: s.avatar ?? null, photo: s.photo ?? null, kind: s.kind, playerId: s.playerId, points, chips: -pay, won, status: s.status, melds, groups };
     });
     const winnerSeat = seats.find((r) => r.won);

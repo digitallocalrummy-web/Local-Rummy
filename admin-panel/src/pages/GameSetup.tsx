@@ -9,7 +9,7 @@ export type Config = {
   modes: Record<'points' | 'pool' | 'deals', { enabled: boolean; maxPlayers: number; entries: number[] }>;
   turnSeconds: number; autoDropAfter: number; drops: { first: number; middle: number; full: number };
   printedJokers: boolean; quickChat: boolean; maintenance: boolean; minAppVersion: string;
-  bonus: { day1: number; multipliers: number[] }; refill: number; welcome: number; botFillSeconds: number; friendsTables: boolean; reconnectGraceSeconds?: number; botLevel?: 'easy' | 'hard';
+  bonus: { day1: number; multipliers: number[] }; refill: number; welcome: number; botFillSeconds: number; friendsTables: boolean; reconnectGraceSeconds?: number; botLevel?: 'easy' | 'hard'; minChips?: number; payout?: 'pot' | 'points';
 };
 
 const MODES = [
@@ -123,6 +123,15 @@ export default function GameSetup() {
             </div>
           ))}
           {rule('Hold a seat when a player disconnects', 'Their turn waits this long for them to come back, then plays automatically', <Stepper label="reconnect grace" value={d.reconnectGraceSeconds ?? 45} min={0} max={180} step={15} suffix="s" onChange={(v) => c.edit((x) => { x.reconnectGraceSeconds = v; })} />)}
+          {rule('Minimum chips to play', 'Players with fewer chips than this cannot join any table (0 = no minimum)', <Stepper label="minimum chips" value={d.minChips ?? 0} min={0} max={1_000_000} step={500} onChange={(v) => c.edit((x) => { x.minChips = v; })} />)}
+          {rule('Winner gets', 'All entries: every loser\'s full entry goes to the winner. By points: losers pay a share of the entry by their points', (
+            <div role="radiogroup" aria-label="Winner gets" className="flex overflow-hidden rounded-lg border border-line">
+              {([['pot', 'ALL ENTRIES'], ['points', 'BY POINTS']] as const).map(([v, label]) => (
+                <button key={v} type="button" role="radio" aria-checked={(d.payout ?? 'pot') === v} onClick={() => c.edit((x) => { x.payout = v; })}
+                  className={`h-9 px-4 text-xs font-extrabold tracking-[1px] ${(d.payout ?? 'pot') === v ? 'bg-gold text-[#1A1406]' : 'text-soft hover:bg-white/5'}`}>{label}</button>
+              ))}
+            </div>
+          ))}
           {rule('AI player strength', 'Hard: plays to declare fast, picks useful open cards, avoids feeding you, drops hopeless hands', (
             <div role="radiogroup" aria-label="AI player strength" className="flex overflow-hidden rounded-lg border border-line">
               {(['easy', 'hard'] as const).map((lv) => (
