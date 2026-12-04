@@ -399,7 +399,9 @@ export const TossCard = memo(function TossCard({ st, card, from, to, delay, flip
   // turn over: the back narrows to nothing, then the face opens up
   const back = useAnimatedStyle(() => ({ opacity: flip.value < 0.5 ? 1 : 0, transform: [{ scaleX: flip.value < 0.5 ? 1 - flip.value * 2 : 0 }] }));
   const face = useAnimatedStyle(() => ({ opacity: flip.value >= 0.5 ? 1 : 0, transform: [{ scaleX: flip.value >= 0.5 ? (flip.value - 0.5) * 2 : 0 }] }));
-  const badge = useAnimatedStyle(() => ({ opacity: flip.value >= 1 ? 1 : 0, transform: [{ translateY: flip.value >= 1 ? 0 : z(4) }] }));
+  // worklets can't call z(): work the number out first
+  const rise = z(4);
+  const badge = useAnimatedStyle(() => ({ opacity: flip.value >= 1 ? 1 : 0, transform: [{ translateY: flip.value >= 1 ? 0 : rise }] }));
   const first = place === 0;
   const name = first ? '1st ★' : `${place + 1}${place === 1 ? 'nd' : place === 2 ? 'rd' : 'th'}`;
   return (
