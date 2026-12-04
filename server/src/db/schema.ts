@@ -159,6 +159,8 @@ export const codeTables = pgTable('code_tables', {
   autoStart: boolean('auto_start').notNull().default(true),
   /** 'open': wild joker shown to all; 'closed': shown to a player once they have a pure sequence. */
   jokerMode: text('joker_mode').notNull().default('open'),
+  /** How many games (deals) the table plays as one match: 1 = a single game, 2–4 = best of N. */
+  games: integer('games').notNull().default(1),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   status: codeTableStatus('status').notNull().default('open'),
   /** Id of the live table (T-…) while open or playing, and of the finished game. */

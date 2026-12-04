@@ -1,0 +1,1 @@
+ALTER TABLE "code_tables" ADD COLUMN "games" integer DEFAULT 1 NOT NULL;

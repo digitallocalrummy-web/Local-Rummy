@@ -101,3 +101,26 @@ test('toss: the highest card plays first and turns go high to low', { timeout: 3
   assert.equal(t.turnCount >= 1 ? true : false, true);
   t.dispose();
 });
+
+test('best of 3: three games are played, then the match winner takes the pot', { timeout: 60_000 }, async () => {
+  const ends: { winnerIdx: number | null; match?: { of: number; played: number; wins: number[] } }[] = [];
+  const t = new Table('points', 2, 100, { ...defaultConfig, payout: 'pot' }, { onChange: () => {}, onEvent: () => {}, onEnd: (_t, r) => ends.push(r) });
+  t.matchOf = 3;
+  t.addHuman({ id: 'm0', name: 'A', code: 'A', color: '#123' }, 100);
+  t.addHuman({ id: 'm1', name: 'B', code: 'B', color: '#123' }, 100);
+  // game 1 and 2: seat 0 wins; the table carries on
+  t.finish(0, 'declared');
+  assert.equal(t.phase, 'playing'); assert.equal(t.between, true); assert.equal(ends.length, 0);
+  (t as unknown as { nextDeal: () => void }).nextDeal();
+  assert.equal(t.matchDeal, 2); assert.equal(t.between, false);
+  t.finish(0, 'declared');
+  (t as unknown as { nextDeal: () => void }).nextDeal();
+  // game 3: seat 1 wins it, but seat 0 won 2 of 3
+  t.finish(1, 'declared');
+  assert.equal(t.phase, 'ended');
+  assert.equal(ends.length, 1);
+  assert.equal(ends[0].winnerIdx, 0);
+  assert.deepEqual(ends[0].match, { of: 3, played: 3, wins: [2, 1] });
+  assert.deepEqual(t.result!.seats.map((x) => x.chips), [100, -100]);
+  t.dispose();
+});

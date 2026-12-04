@@ -49,7 +49,7 @@ export interface SeatView {
 export interface SeatResult { idx: number; name: string; code: string; color: string; avatar?: string | null; photo?: string | null; kind: 'human' | 'bot'; points: number; chips: number; won: boolean; status: string; melds?: Card[][];
   /** The player's whole hand at the end, grouped: melds, then leftover cards (type 'none'). */
   groups?: { type: 'pure' | 'impure' | 'set' | 'none'; cards: Card[] }[] }
-export interface TableResult { winnerIdx: number | null; reason: string; seats: SeatResult[]; wild?: Card | null }
+export interface TableResult { winnerIdx: number | null; reason: string; seats: SeatResult[]; wild?: Card | null; match?: { of: number; played: number; wins: number[] } }
 export interface TableView {
   id: string; mode: ModeId; size: number; entry: number; phase: 'waiting' | 'playing' | 'ended'; you: number;
   /** Play with Friends: the code to share, and which seat is the host (-1 for public tables). */
@@ -59,6 +59,8 @@ export interface TableView {
   official?: boolean; autoStart?: boolean;
   /** Toss before the deal: one card each; turnOrder = seats from highest card to lowest. */
   toss?: { idx: number; card: Card }[] | null; turnOrder?: number[];
+  /** Best of N: game number, games won / total points per seat, and the last game while the next one starts. */
+  match?: { deal: number; of: number; wins: number[]; points: number[]; between: boolean; last: { deal: number; winnerIdx: number | null; winnerName: string | null } | null } | null;
   hand: Card[]; canDraw: boolean; canDiscard: boolean; seats: SeatView[];
   open: { card: Card; by: number } | null; recent: { card: Card; by: number }[]; deckCount: number;
   wild: Card | null; wildRank: string | null;

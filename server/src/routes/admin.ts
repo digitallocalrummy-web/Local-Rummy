@@ -206,13 +206,15 @@ export async function adminRoutes(app: FastifyInstance) {
         allow: z.array(z.string().trim().toUpperCase()).max(10).default([]),
         autoStart: z.boolean().default(false),
         jokerMode: z.enum(['open', 'closed']).default('open'),
+        /** Games in the match: 1 = a single game, 2–4 = best of N. */
+        games: z.number().int().min(1).max(4).default(1),
         expiresInMinutes: z.number().int().min(5).max(7 * 24 * 60).optional(),
         expiresAt: z.string().datetime({ offset: true }).optional(),
       }).safeParse(req.body);
       if (!body.success) {
         // say which detail is wrong, so it can be fixed
         const i = body.error.issues[0];
-        const field = ({ players: 'Players', entry: 'Entry', allow: 'Player IDs', expiresInMinutes: 'Code expires after', expiresAt: 'Expiry time', title: 'Table name', mode: 'Game', jokerMode: 'Joker' } as Record<string, string>)[String(i?.path[0])] ?? String(i?.path.join('.') || 'details');
+        const field = ({ players: 'Players', entry: 'Entry', allow: 'Player IDs', expiresInMinutes: 'Code expires after', expiresAt: 'Expiry time', title: 'Table name', mode: 'Game', jokerMode: 'Joker', games: 'Games' } as Record<string, string>)[String(i?.path[0])] ?? String(i?.path.join('.') || 'details');
         req.log.warn({ issues: body.error.issues, body: req.body }, 'code table rejected');
         return reply.code(400).send({ error: `Check the table details: ${field} – ${i?.message ?? 'not valid'}.` });
       }
@@ -235,7 +237,7 @@ export async function adminRoutes(app: FastifyInstance) {
       if (expiresAt.getTime() > Date.now() + 7 * 24 * 3600_000) return reply.code(400).send({ error: 'Codes can last at most 7 days.' });
       const [row] = await db.insert(schema.codeTables).values({
         code: newTableCode(), title: b.title || null, mode: b.mode, players: b.players, entry: b.entry,
-        allow, autoStart: b.autoStart, jokerMode: b.jokerMode, expiresAt, createdBy: req.admin!.sub,
+        allow, autoStart: b.autoStart, jokerMode: b.jokerMode, games: b.games, expiresAt, createdBy: req.admin!.sub,
       }).returning();
       openCodeTable(row, true); // invited players get the invitation in the app right away
       return codeView(row);
@@ -263,6 +265,17 @@ export async function adminRoutes(app: FastifyInstance) {
           };
         }).sort((a, b) => (a.where === 'lobby' ? 0 : 1) - (b.where === 'lobby' ? 0 : 1) || a.name.localeCompare(b.name)),
       };
+    });
+
+    r.post('/api/admin/code-tables/:id/games', canEdit, async (req, reply) => {
+      const id = Number((req.params as { id: string }).id);
+      const b = z.object({ games: z.number().int().min(1).max(4) }).safeParse(req.body);
+      if (!b.success) return reply.code(400).send({ error: 'Choose 1 to 4 games.' });
+      const [row] = await db.update(schema.codeTables).set({ games: b.data.games }).where(and(eq(schema.codeTables.id, id), eq(schema.codeTables.status, 'open'))).returning();
+      if (!row) return reply.code(400).send({ error: 'Games can only be changed before the table starts.' });
+      const t = codeTableLive(id);
+      if (t && t.phase === 'waiting') t.matchOf = b.data.games;
+      return { ok: true, games: row.games };
     });
 
     r.post('/api/admin/code-tables/:id/start', canEdit, async (req, reply) => {

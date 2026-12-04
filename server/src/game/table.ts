@@ -48,7 +48,13 @@ export interface SeatResult {
   /** Every card the player held at the end, grouped: melds first, then the cards left over. */
   groups?: { type: 'pure' | 'impure' | 'set' | 'none'; cards: Card[] }[];
 }
-export interface TableResult { winnerIdx: number | null; reason: string; seats: SeatResult[]; wild: Card | null }
+export interface TableResult {
+  winnerIdx: number | null; reason: string; seats: SeatResult[]; wild: Card | null;
+  /** Best-of-N match: games played and games won per seat (points are then match totals). */
+  match?: { of: number; played: number; wins: number[] };
+}
+/** Short summary of one game inside a match, shown between games. */
+export interface DealSummary { deal: number; winnerIdx: number | null; winnerName: string | null; points: { idx: number; points: number }[] }
 
 export type TableEvent =
   | { type: 'dealt'; order: number[]; perSeat: number }
@@ -61,6 +67,7 @@ export type TableEvent =
   | { type: 'declared'; seat: number; valid: boolean; reason?: string }
   | { type: 'timeout'; seat: number }
   | { type: 'chat'; seat: number; text: string }
+  | { type: 'dealOver'; summary: DealSummary }
   | { type: 'ended'; result: TableResult };
 
 export interface TableHooks {
@@ -81,6 +88,8 @@ const cryptoRng = () => randomInt(0, 2 ** 32) / 2 ** 32;
 
 /** How long the toss cards stay on screen before the deal. */
 const TOSS_MS = 4800;
+/** Best of N: how long the last game's result shows before the next game. */
+const NEXT_GAME_MS = 6000;
 
 export class Table {
   /** Short unique code, e.g. T-7K3QZ, shown in the app and admin and stored with chip moves. */
@@ -99,6 +108,14 @@ export class Table {
   startedAt = 0;
   lastActionAt = Date.now();
   result: TableResult | null = null;
+  /** Best of N: how many games this table plays, which one is on, and the running score. */
+  matchOf = 1;
+  matchDeal = 1;
+  matchWins: number[] = [];
+  matchPoints: number[] = [];
+  /** Between two games of a match (the last game's summary is on screen). */
+  between = false;
+  lastDeal: DealSummary | null = null;
   /** Set for Play with Friends tables: the code friends type to join. Never matched by quick seating. */
   privateCode: string | null = null;
   /** Player who created a private table; only they can start it. */
@@ -435,35 +452,87 @@ export class Table {
   // ---------- ending ----------
 
   finish(winnerIdx: number | null, reason: string) {
-    if (this.phase === 'ended') return;
-    this.phase = 'ended';
+    if (this.phase === 'ended' || (this.between && reason !== 'cancelled')) return;
     this.clearAll();
-    const seats: SeatResult[] = this.seats.map((s) => {
+    this.between = false;
+    // this game: everyone's points and their final cards, arranged the best way
+    const game = this.seats.map((s) => {
       const won = s.idx === winnerIdx;
-      let points = 0;
-      let melds: Card[][] | undefined;
-      // show everyone's hand at the end, arranged the best way
       const a = arrange(s.hand, this.wildRank);
       const groups: SeatResult['groups'] = [
         ...a.melds.map((m) => ({ type: m.type, cards: m.cards })),
         ...(a.deadwood.length ? [{ type: 'none' as const, cards: sortHand(a.deadwood) }] : []),
       ];
-      if (!won) {
-        if (s.dropPoints != null) points = s.dropPoints;
-        else { points = a.points; melds = a.melds.map((m) => m.cards); }
-      } else melds = a.melds.map((m) => m.cards);
+      const points = won ? 0 : s.dropPoints != null ? s.dropPoints : a.points;
+      const melds = won || s.dropPoints == null ? a.melds.map((m) => m.cards) : undefined;
+      return { s, won, points, groups, melds };
+    });
+
+    // best of N: keep score and play the next game, unless this was the last one
+    const match = this.matchOf > 1 && reason !== 'cancelled';
+    if (match) {
+      for (const g of game) {
+        this.matchPoints[g.s.idx] = (this.matchPoints[g.s.idx] ?? 0) + g.points;
+        this.matchWins[g.s.idx] = (this.matchWins[g.s.idx] ?? 0) + (g.won ? 1 : 0);
+      }
+      const stillIn = this.seats.filter((x) => x.status !== 'left').length;
+      if (this.matchDeal < this.matchOf && stillIn >= 2) {
+        this.between = true;
+        this.turn = -1;
+        this.deadline = null;
+        this.toss = null;
+        this.lastDeal = {
+          deal: this.matchDeal, winnerIdx, winnerName: winnerIdx != null ? this.seats[winnerIdx]?.name ?? null : null,
+          points: game.map((g) => ({ idx: g.s.idx, points: g.points })),
+        };
+        this.hooks.onEvent(this, { type: 'dealOver', summary: this.lastDeal });
+        this.hooks.onChange(this);
+        this.later(NEXT_GAME_MS, () => this.nextDeal());
+        return;
+      }
+    }
+
+    this.phase = 'ended';
+    // the match winner: most games won, then fewest total points, then the last game's winner
+    let finalWinner = winnerIdx;
+    if (match) {
+      const ranked = this.seats.filter((x) => x.status !== 'left').map((x) => x.idx)
+        .sort((p, q) => (this.matchWins[q] ?? 0) - (this.matchWins[p] ?? 0) || (this.matchPoints[p] ?? 0) - (this.matchPoints[q] ?? 0) || Number(q === winnerIdx) - Number(p === winnerIdx));
+      finalWinner = ranked[0] ?? winnerIdx;
+    }
+    const seats: SeatResult[] = game.map(({ s, groups, melds, points: gamePoints }) => {
+      const won = s.idx === finalWinner;
+      const points = match ? (won ? 0 : this.matchPoints[s.idx] ?? 0) : gamePoints;
       // losers pay the winner: their whole entry ('pot'), or a share by points ('points')
       const pay = !this.entry || reason === 'cancelled' || won ? 0
         : (this.cfg.payout ?? 'pot') === 'pot' ? this.entry
-        : Math.min(this.entry, Math.round((points * this.entry) / 80));
+        : Math.min(this.entry, Math.round((points * this.entry) / (80 * (match ? this.matchDeal : 1))));
       return { idx: s.idx, name: s.name, code: s.code, color: s.color, avatar: s.avatar ?? null, photo: s.photo ?? null, kind: s.kind, playerId: s.playerId, points, chips: -pay, won, status: s.status, melds, groups };
     });
     const winnerSeat = seats.find((r) => r.won);
     if (winnerSeat) winnerSeat.chips = seats.reduce((sum, r) => sum + (r.won ? 0 : -r.chips), 0);
-    this.result = { winnerIdx, reason, seats, wild: this.wild };
+    this.result = {
+      winnerIdx: finalWinner, reason, seats, wild: this.wild,
+      ...(this.matchOf > 1 ? { match: { of: this.matchOf, played: this.matchDeal, wins: this.seats.map((x) => this.matchWins[x.idx] ?? 0) } } : {}),
+    };
     this.hooks.onEvent(this, { type: 'ended', result: this.result });
     this.hooks.onChange(this);
     this.hooks.onEnd(this, this.result);
+  }
+
+  /** Best of N: clear the table and play the next game with the same players. */
+  private nextDeal() {
+    if (this.phase !== 'playing' || !this.between) return;
+    for (const s of this.seats) {
+      s.hand = []; s.drawn = false; s.moves = 0; s.missed = 0;
+      s.dropPoints = undefined; s.lastThrown = undefined; s.sawJoker = false; s.openPicks = []; s.turnsTaken = 0;
+      if (s.status !== 'left') s.status = 'playing';
+    }
+    this.pile = []; this.deck = [];
+    this.wild = null; this.wildRank = null;
+    this.between = false;
+    this.matchDeal++;
+    this.start();
   }
 
   /** Admin action: stop the deal and give every human their entry back. */
@@ -491,6 +560,8 @@ export class Table {
       official: this.codeTableId != null,
       /** The toss before the deal (one card each) and the playing order it gave. */
       toss: this.toss,
+      /** Best of N: game number, games won and points so far, and the last game while waiting for the next. */
+      match: this.matchOf > 1 ? { deal: this.matchDeal, of: this.matchOf, wins: this.seats.map((x) => this.matchWins[x.idx] ?? 0), points: this.seats.map((x) => this.matchPoints[x.idx] ?? 0), between: this.between, last: this.between ? this.lastDeal : null } : null,
       turnOrder: this.turnOrder,
       autoStart: !this.holdStart,
       invitees: this.invitees.map((i) => ({ name: i.name, avatar: i.avatar, photo: i.photo, joined: !!this.seatOf(i.playerId), declined: !!i.declined })),
@@ -532,6 +603,7 @@ export class Table {
       turnCount: this.turnCount, deckCount: this.deck.length, open: this.pile[this.pile.length - 1]?.card ?? null,
       wild: this.wild, turn: this.turn,
       codeTableId: this.codeTableId,
+      match: this.matchOf > 1 ? { deal: this.matchDeal, of: this.matchOf, between: this.between, wins: this.seats.map((x) => this.matchWins[x.idx] ?? 0), points: this.seats.map((x) => this.matchPoints[x.idx] ?? 0) } : null,
       seats: this.seats.map((s) => ({ idx: s.idx, name: s.name, code: s.code, color: s.color, avatar: s.avatar ?? null, photo: s.photo ?? null, isBot: s.kind === 'bot', playerId: s.playerId ?? null, joinedAt: s.joinedAt ?? null, cards: s.hand.length, status: s.status, connected: s.connected, points: s.status === 'playing' ? arrange(s.hand.slice(0, 13), this.wildRank, 4000).points : s.dropPoints ?? null })),
     };
   }

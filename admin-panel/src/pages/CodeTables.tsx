@@ -86,7 +86,7 @@ export default function CodeTables() {
                     <button onClick={() => pick(x.id)} aria-label={`Open code table ${x.displayCode}`} className="cursor-pointer border-0 bg-transparent p-0 text-left font-mono text-[13px] font-extrabold tracking-wider text-gold2 underline decoration-line2 underline-offset-[3px]">{x.displayCode}</button>
                     {x.title && <span className="block max-w-[180px] truncate text-[11px] text-mute">{x.title}</span>}
                   </td>
-                  <td>{MODE_NAMES[x.mode]}<span className="block text-[11px] text-mute">{x.jokerMode === 'closed' ? 'Closed Joker' : 'Open Joker'}</span></td>
+                  <td>{MODE_NAMES[x.mode]}<span className="block text-[11px] text-mute">{x.jokerMode === 'closed' ? 'Closed Joker' : 'Open Joker'}{(x.games ?? 1) > 1 ? ` · best of ${x.games}` : ''}</span></td>
                   <td>{x.status === 'open' ? `${x.seated} / ${x.players} joined` : x.players}</td>
                   <td className="font-bold text-gold2">{x.entry ? fmt(x.entry) : 'Free'}</td>
                   <td className="text-mute">{x.allow.length ? `${x.allow.length} invited` : 'Anyone with code'}</td>
@@ -222,6 +222,11 @@ function Detail({ id, canEdit }: { id: number; canEdit: boolean }) {
     },
     onError: (e: Error) => setMsg({ tone: 'bad', text: e.message }),
   });
+  const setGames = useMutation({
+    mutationFn: (games: number) => api(`/api/admin/code-tables/${id}/games`, { body: { games } }),
+    onSuccess: (r: any) => { setMsg({ tone: 'ok', text: r.games > 1 ? `This table will play best of ${r.games} games.` : 'This table will play 1 game.' }); qc.invalidateQueries({ queryKey: ['code-table', id] }); qc.invalidateQueries({ queryKey: ['code-tables'] }); },
+    onError: (e: Error) => setMsg({ tone: 'bad', text: e.message }),
+  });
   const notify = useMutation({
     mutationFn: () => api(`/api/admin/code-tables/${id}/notify`, { body: {} }),
     onSuccess: (r: any) => setMsg({ tone: 'ok', text: `Invitation sent again to ${r.sent} player${r.sent === 1 ? '' : 's'}.` }),
@@ -250,7 +255,7 @@ function Detail({ id, canEdit }: { id: number; canEdit: boolean }) {
         <div className="min-w-0 flex-1">
           <Label>Table code</Label>
           <b className="block font-mono text-[30px] leading-tight tracking-[0.14em] text-gold2">{d.displayCode}</b>
-          <span className="block text-xs text-mute">{d.title ? `${d.title} · ` : ''}{MODE_NAMES[d.mode]} · {d.jokerMode === 'closed' ? 'Closed Joker' : 'Open Joker'} · {d.players} players · {d.entry ? `entry ${fmt(d.entry)} chips` : 'free'}</span>
+          <span className="block text-xs text-mute">{d.title ? `${d.title} · ` : ''}{MODE_NAMES[d.mode]} · {d.jokerMode === 'closed' ? 'Closed Joker' : 'Open Joker'} · {(d.games ?? 1) > 1 ? `best of ${d.games} games · ` : ''} {d.players} players · {d.entry ? `entry ${fmt(d.entry)} chips` : 'free'}</span>
         </div>
         <StatusPill s={d.status} />
       </div>
@@ -312,6 +317,17 @@ function Detail({ id, canEdit }: { id: number; canEdit: boolean }) {
             </ul>
           ) : <p className="m-0 rounded-[10px] bg-raised px-3 py-4 text-center text-[13px] text-mute">Nobody has joined yet. Share the code: players open <b>Play with Friends → Join with code</b>.</p>}
           {canEdit && (
+            <div className="flex items-center gap-2">
+              <label htmlFor="dt-games" className="text-[11px] font-extrabold tracking-[1.4px] text-mute">GAMES</label>
+              <select id="dt-games" value={d.games ?? 1} onChange={(e) => setGames.mutate(Number(e.target.value))} className={cx(inputCls, '!h-9 max-w-[200px]')}>
+                <option value={1}>1 game</option>
+                <option value={2}>Best of 2 games</option>
+                <option value={3}>Best of 3 games</option>
+                <option value={4}>Best of 4 games</option>
+              </select>
+            </div>
+          )}
+          {canEdit && (
             <div className="flex flex-wrap gap-2">
               <Button variant="gold" className="flex-[1_1_160px]" disabled={d.joined.length < 2 || act.isPending} onClick={() => act.mutate({ path: 'start' })}>
                 {d.joined.length < 2 ? 'Start now (needs 2 players)' : `Start now with ${d.joined.length} players`}
@@ -330,12 +346,15 @@ function Detail({ id, canEdit }: { id: number; canEdit: boolean }) {
               <div key={i} className="flex-1 rounded-[10px] border border-[#1E6B45] bg-felt px-3 py-2.5"><Label className="!text-[#CFE3D6]">{l}</Label><span className="mt-0.5 block text-lg">{v}</span></div>
             ))}
           </div>
+          {d.table.match && (
+            <p className="m-0 rounded-[10px] bg-raised px-3 py-2 text-[13px]"><b>Game {d.table.match.deal} of {d.table.match.of}</b>{d.table.match.between ? ' · next game starting…' : ''}</p>
+          )}
           <Label>Seats · live</Label>
           <div className="flex flex-col gap-1.5">
             {d.table.seats.map((s: any) => (
               <div key={s.idx} className="flex items-center gap-2.5 rounded-[10px] bg-raised px-2.5 py-2">
                 <Avatar name={s.name} color={s.color} emoji={s.avatar} photo={s.photo} />
-                <span className="min-w-0 flex-1 text-[13px]"><b>{s.name}</b>{s.isBot && <span className="text-mute"> · AI</span>}<span className="block text-[11px] text-mute">{s.cards} cards{s.points != null ? ` · ${s.points} pts in hand` : ''}</span></span>
+                <span className="min-w-0 flex-1 text-[13px]"><b>{s.name}</b>{s.isBot && <span className="text-mute"> · AI</span>}<span className="block text-[11px] text-mute">{s.cards} cards{s.points != null ? ` · ${s.points} pts in hand` : ''}{d.table.match ? ` · ${d.table.match.wins[s.idx] ?? 0} won · ${d.table.match.points[s.idx] ?? 0} pts total` : ''}</span></span>
                 {d.table.turn === s.idx && <Pill tone="gold">Turn</Pill>}
                 {s.status === 'dropped' && <Pill>Dropped</Pill>}
                 {s.status === 'invalid' && <Pill tone="bad">Wrong show</Pill>}
@@ -397,6 +416,7 @@ function CreateDialog({ onClose, onCreated, preset }: { onClose: () => void; onC
   const [at, setAt] = useState('');
   const [auto, setAuto] = useState(false);
   const [joker, setJoker] = useState<'open' | 'closed'>('open');
+  const [games, setGames] = useState(1);
   const [title, setTitle] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const dialog = useRef<HTMLDivElement>(null);
@@ -413,7 +433,7 @@ function CreateDialog({ onClose, onCreated, preset }: { onClose: () => void; onC
     mutationFn: () => api('/api/admin/code-tables', {
       body: {
         title: title.trim() || undefined, mode, players: Math.min(players, m?.maxPlayers ?? players), entry,
-        allow: who === 'list' ? allow : [], autoStart: auto, jokerMode: joker,
+        allow: who === 'list' ? allow : [], autoStart: auto, jokerMode: joker, games,
         ...(exp === -1 ? { expiresAt: at ? new Date(at).toISOString() : undefined } : { expiresInMinutes: exp }),
       },
     }),
@@ -451,6 +471,14 @@ function CreateDialog({ onClose, onCreated, preset }: { onClose: () => void; onC
             <div className="flex flex-col gap-1.5"><Label>Entry</Label>
               <Chips label="Entry" value={entry} onChange={setEntry} options={[{ value: 0, label: 'Free' }, ...(m?.entries ?? []).map((e: number) => ({ value: e, label: `${fmt(e)} chips` }))]} />
             </div>
+            <Field label="Games (best of)" id="ct-games" hint="The same players play this many games in a row. Whoever wins the most games wins the table.">
+              <select id="ct-games" value={games} onChange={(e) => setGames(Number(e.target.value))} className={inputCls}>
+                <option value={1}>1 game</option>
+                <option value={2}>Best of 2 games</option>
+                <option value={3}>Best of 3 games</option>
+                <option value={4}>Best of 4 games</option>
+              </select>
+            </Field>
             <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
               <legend className="mb-1.5 text-[11px] font-extrabold tracking-[1.4px] text-mute uppercase">Joker</legend>
               <div className="grid grid-cols-2 gap-2">

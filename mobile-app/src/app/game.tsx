@@ -430,6 +430,7 @@ export default function GameScreen() {
   else if (dealing && tl && elapsed < tl.openLand + 600) status = `Wild joker is ${wildLabel}${table.wild && table.wild.rank !== 'JK' ? table.wild.suit : ''} · every ${wildLabel} is wild`;
   else if (table.phase === 'ended') status = 'Deal over';
   else if (out) status = 'You are out of this deal · watching';
+  else if (table.match?.between) status = `Game ${table.match.last?.deal ?? table.match.deal} over · next game starting…`;
   else if (table.turn < 0) status = table.toss && hand.length === 0 && !dealing ? 'Toss · highest card plays first' : 'Dealing cards…';
   else if (myTurn) status = table.canDraw ? 'Your turn · draw from the deck or open pile' : selected.length === 1 ? 'Tap Discard, or drag the card up onto the table' : 'Select one card to discard';
   else status = `${turnSeat?.name ?? 'Opponent'}’s turn · thinking…`;
@@ -465,7 +466,7 @@ export default function GameScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: C.room }}>
       <ClassicTable st={st} />
-      <TopBar st={st} id={table.privateCode ? (table.official ? `LR-${table.privateCode}` : table.privateCode) : `#${table.id.slice(-8).toUpperCase()}`} mode={`${modeTitle} Rummy`} value={table.entry ? `Value: ${formatChips(table.entry)}` : 'Free table'} />
+      <TopBar st={st} id={table.privateCode ? (table.official ? `LR-${table.privateCode}` : table.privateCode) : `#${table.id.slice(-8).toUpperCase()}`} mode={table.match ? `${modeTitle} · Game ${table.match.deal}/${table.match.of}` : `${modeTitle} Rummy`} value={table.entry ? `Value: ${formatChips(table.entry)}` : 'Free table'} />
       <RoundBtn st={st} x={74} y={26} label="Menu: leave or drop" onPress={() => setLeaveOpen(true)}><Icons.Menu size={z(18)} color="#fff" /></RoundBtn>
       <RoundBtn st={st} x={114} y={26} label="Table info" onPress={() => flash(`${mode} · ${info.replace('\n', ' · ')}${table.wild ? ` · wild ${wildLabel}` : ''}`, 3500)}><Icons.FileText size={z(17)} color="#fff" /></RoundBtn>
       <RoundBtn st={st} x={886} y={26} label="Refresh the table" onPress={() => { tap(); refresh(); }}><Icons.RefreshCw size={z(17)} color="#fff" /></RoundBtn>
@@ -507,10 +508,12 @@ export default function GameScreen() {
         onDrop={() => setDropOpen(true)}
         onSort={() => {
           tap(); setSelected([]);
-          // with groups: sort only the loose cards and keep your groups; without: sort everything
-          const looseCards = loose.map((id) => byId.get(id)).filter(Boolean) as Card[];
-          const sorted = sortCards(looseCards).map((c) => c.id);
-          setOrder((o) => [...o.filter((id) => !loose.includes(id)), ...sorted]);
+          // the loose cards are sorted into one group per suit (jokers together); your own groups stay
+          const looseCards = sortCards(loose.map((id) => byId.get(id)).filter(Boolean) as Card[]);
+          const bySuit = new Map<string, string[]>();
+          for (const c of looseCards) { const k = c.rank === 'JK' ? 'JK' : c.suit; bySuit.set(k, [...(bySuit.get(k) ?? []), c.id]); }
+          const suitGroups = [...bySuit.entries()].sort((a, b) => Number(a[0] === 'JK') - Number(b[0] === 'JK')).map(([, ids]) => ids);
+          if (suitGroups.length) setGroups([...userGroups, ...suitGroups]);
         }}
         canGroup={selected.length >= 2}
         onGroup={() => { if (selected.length < 2) { flash('Tap 2 or more cards, then GROUP.'); return; } makeGroup(); }} />
@@ -561,6 +564,24 @@ export default function GameScreen() {
         </Animated.View>
       ) : null}
 
+      {/* best of N: the last game's winner and the score, while the next game starts */}
+      {table.match?.between && table.match.last ? (
+        <Animated.View key={`between-${table.match.deal}`} entering={FadeIn.duration(250)} accessibilityLiveRegion="polite"
+          style={{ position: 'absolute', left: st.x(250), top: st.y(140), width: z(460), paddingVertical: z(12), paddingHorizontal: z(16), borderRadius: z(14), backgroundColor: 'rgba(10,8,20,0.9)', borderWidth: 1, borderColor: 'rgba(247,231,51,0.5)', alignItems: 'center', gap: z(8), zIndex: 60 }}>
+          <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(11), letterSpacing: z(1.5), color: 'rgba(255,255,255,0.7)' }}>GAME {table.match.last.deal} OF {table.match.of}</Text>
+          <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(18), color: C.yellow }}>
+            {table.match.last.winnerIdx === table.you ? 'You won this game!' : table.match.last.winnerName ? `${table.match.last.winnerName} won this game` : 'Game over'}
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: z(12) }}>
+            {table.seats.map((s) => (
+              <Text key={s.idx} style={{ fontFamily: fonts.uiBold, fontSize: z(11), color: '#fff' }}>
+                {s.idx === table.you ? 'You' : s.name}: {table.match!.wins[s.idx] ?? 0} won · {table.match!.points[s.idx] ?? 0} pts
+              </Text>
+            ))}
+          </View>
+          <Text style={{ fontFamily: fonts.ui, fontSize: z(10.5), color: 'rgba(255,255,255,0.6)' }}>Next game starts in a moment…</Text>
+        </Animated.View>
+      ) : null}
       {/* toss before the deal: one card dealt face down to each player, then all flip; highest plays first */}
       {table.toss && table.phase === 'playing' && hand.length === 0 && !dealing ? (
         <View key={`toss-${table.id}`} pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }}>
