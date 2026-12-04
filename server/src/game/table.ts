@@ -80,7 +80,7 @@ const BOT_NAMES = [
 const cryptoRng = () => randomInt(0, 2 ** 32) / 2 ** 32;
 
 /** How long the toss cards stay on screen before the deal. */
-const TOSS_MS = 3800;
+const TOSS_MS = 4800;
 
 export class Table {
   /** Short unique code, e.g. T-7K3QZ, shown in the app and admin and stored with chip moves. */

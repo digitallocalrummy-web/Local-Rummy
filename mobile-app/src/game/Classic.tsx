@@ -6,7 +6,7 @@
 import { Check, ChevronsRight, FileText, Lightbulb, Menu, MessageSquare, RefreshCw, ShieldCheck, X } from 'lucide-react-native';
 import { memo, useEffect, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, { Easing, interpolate, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, interpolate, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withTiming } from 'react-native-reanimated';
 import Svg, { Defs, Ellipse, Path, RadialGradient, Stop } from 'react-native-svg';
 import { CardBack, PlayingCard } from '../components/PlayingCard';
 import { PlayerAvatar } from '../components/PlayerAvatar';
@@ -371,3 +371,51 @@ export function GroupLabel({ st, x1, x2, ok, text, points }: { st: Stage; x1: nu
   );
 }
 
+
+// ---------------------------------------------------------------- toss
+
+/**
+ * One toss card: flies face down from the deck to a player (like the deal), then all of them
+ * flip over together and the playing order (1st, 2nd…) appears above each card.
+ */
+export const TossCard = memo(function TossCard({ st, card, from, to, delay, flipAt, place, w }: {
+  st: Stage; card: Card; from: { x: number; y: number }; to: { x: number; y: number }; delay: number; flipAt: number; place: number; w: number;
+}) {
+  const z = st.z;
+  const fly = useSharedValue(0);
+  const flip = useSharedValue(0);
+  useEffect(() => {
+    fly.value = withDelay(delay, withTiming(1, { duration: 380, easing: Easing.bezier(0.25, 0.8, 0.3, 1) }));
+    flip.value = withDelay(flipAt, withTiming(1, { duration: 420 }));
+  }, [delay, flipAt, fly, flip]);
+  const pos = useAnimatedStyle(() => ({
+    opacity: fly.value <= 0 ? 0 : 1,
+    transform: [
+      { translateX: from.x + (to.x - from.x) * fly.value },
+      { translateY: from.y + (to.y - from.y) * fly.value },
+      { rotate: `${(1 - fly.value) * -20}deg` },
+    ],
+  }));
+  // turn over: the back narrows to nothing, then the face opens up
+  const back = useAnimatedStyle(() => ({ opacity: flip.value < 0.5 ? 1 : 0, transform: [{ scaleX: flip.value < 0.5 ? 1 - flip.value * 2 : 0 }] }));
+  const face = useAnimatedStyle(() => ({ opacity: flip.value >= 0.5 ? 1 : 0, transform: [{ scaleX: flip.value >= 0.5 ? (flip.value - 0.5) * 2 : 0 }] }));
+  const badge = useAnimatedStyle(() => ({ opacity: flip.value >= 1 ? 1 : 0, transform: [{ translateY: flip.value >= 1 ? 0 : z(4) }] }));
+  const first = place === 0;
+  const name = first ? '1st ★' : `${place + 1}${place === 1 ? 'nd' : place === 2 ? 'rd' : 'th'}`;
+  return (
+    <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 0, top: 0, zIndex: 150, elevation: 25 }, pos]}
+      accessibilityLabel={`Toss card ${card.rank}${card.suit}, plays ${name}`}>
+      <Animated.View style={[{ position: 'absolute', left: 0, right: 0, top: -z(19), alignItems: 'center' }, badge]}>
+        <View style={{ paddingHorizontal: z(6), height: z(15), borderRadius: z(8), justifyContent: 'center', backgroundColor: first ? C.yellow : 'rgba(10,8,20,0.85)' }}>
+          <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(9), color: first ? '#1A1406' : '#fff' }}>{name}</Text>
+        </View>
+      </Animated.View>
+      <View style={{ width: w, height: w * 1.45 }}>
+        <Animated.View style={[{ position: 'absolute', left: 0, top: 0 }, back]}><CardBack width={w} /></Animated.View>
+        <Animated.View style={[{ position: 'absolute', left: 0, top: 0, borderRadius: z(6), borderWidth: first ? z(2.5) : 0, borderColor: C.yellow }, face]}>
+          <PlayingCard card={card} width={w} />
+        </Animated.View>
+      </View>
+    </Animated.View>
+  );
+});
