@@ -209,7 +209,13 @@ export async function adminRoutes(app: FastifyInstance) {
         expiresInMinutes: z.number().int().min(5).max(7 * 24 * 60).optional(),
         expiresAt: z.string().datetime({ offset: true }).optional(),
       }).safeParse(req.body);
-      if (!body.success) return reply.code(400).send({ error: 'Check the table details.' });
+      if (!body.success) {
+        // say which detail is wrong, so it can be fixed
+        const i = body.error.issues[0];
+        const field = ({ players: 'Players', entry: 'Entry', allow: 'Player IDs', expiresInMinutes: 'Code expires after', expiresAt: 'Expiry time', title: 'Table name', mode: 'Game', jokerMode: 'Joker' } as Record<string, string>)[String(i?.path[0])] ?? String(i?.path.join('.') || 'details');
+        req.log.warn({ issues: body.error.issues, body: req.body }, 'code table rejected');
+        return reply.code(400).send({ error: `Check the table details: ${field} – ${i?.message ?? 'not valid'}.` });
+      }
       const b = body.data;
       const m = getConfig().modes[b.mode];
       if (!m) return reply.code(400).send({ error: 'Unknown game.' });
