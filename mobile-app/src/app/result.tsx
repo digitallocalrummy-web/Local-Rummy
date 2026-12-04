@@ -59,6 +59,8 @@ export default function Result() {
     .sort((a, b) => Number(b.won) - Number(a.won) || a.points - b.points)
     .map((r) => ({ player: { id: String(r.idx), name: r.name, initials: r.code || initialsOf(r.name), color: r.color, chips: 0, avatar: r.avatar ?? null, photo: photoUri(r.photo) }, points: r.points, chips: r.chips, isYou: r.idx === you, groups: r.groups ?? [], status: r.status }));
   const mine = result?.seats.find((r) => r.idx === you);
+  // games the admin runs: a code table, or a deal the admin cancelled
+  const adminRun = !!t?.official || result?.reason === 'cancelled';
   const small = resultRows.length > 5;
   const resultStats = [
     { label: 'Players', value: String(t?.size ?? '—') },
@@ -174,13 +176,21 @@ export default function Result() {
       </Animated.View>
 
       <Animated.View entering={FadeInDown.delay(700)} style={{ position: 'absolute', left: 0, right: 0, top: st.y(358), flexDirection: 'row', justifyContent: 'center', gap: 14 * s }}>
-        <GameButton s={s} variant="outline" label="Back to Lobby" width={180} height={46} onPress={() => router.replace('/lobby')} />
-        <GameButton s={s} label="Play Again" width={180} height={46} onPress={async () => {
-          if (!t) { router.replace('/lobby'); return; }
-          const r = await seat(t.mode, t.size, t.entry);
-          router.replace(r.ok ? '/game' : '/lobby');
-        }} />
+        <GameButton s={s} variant={adminRun ? 'gold' : 'outline'} label="Back to Lobby" width={adminRun ? 220 : 180} height={46} onPress={() => router.replace('/lobby')} />
+        {/* code tables (and cancelled deals) are started by the admin, so no Play Again here */}
+        {!adminRun ? (
+          <GameButton s={s} label="Play Again" width={180} height={46} onPress={async () => {
+            if (!t) { router.replace('/lobby'); return; }
+            const r = await seat(t.mode, t.size, t.entry);
+            router.replace(r.ok ? '/game' : '/lobby');
+          }} />
+        ) : null}
       </Animated.View>
+      {adminRun ? (
+        <Animated.Text entering={FadeInDown.delay(800)} style={{ position: 'absolute', left: 0, right: 0, top: st.y(410), textAlign: 'center', fontFamily: fonts.uiBold, fontSize: 12 * s, color: colors.textMuted }}>
+          {'The next game starts when the organiser starts it. You will get an invitation.'}
+        </Animated.Text>
+      ) : null}
     </View>
   );
 }
