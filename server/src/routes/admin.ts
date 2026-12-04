@@ -257,6 +257,8 @@ export async function adminRoutes(app: FastifyInstance) {
             id: p.id, code: p.code, name: p.name, color: p.color, avatar: p.avatar, photoUrl: photoPath(p), chips: p.chips, level: p.level,
             device: p.device, phone: p.phone,
             where: w ? (w.phase === 'playing' ? 'playing' : 'waiting') : 'lobby',
+            // which table they are at, so the admin can show each table's players together
+            table: w ? { id: w.tableId, code: w.code ? (w.official ? `LR-${w.code}` : w.code) : null, codeTableId: w.codeTableId, mode: w.mode } : null,
             whereLabel: w ? (w.phase === 'playing' ? 'Playing a game' : w.official ? `Waiting at LR-${w.code}` : 'Waiting at a table') : 'In the lobby',
           };
         }).sort((a, b) => (a.where === 'lobby' ? 0 : 1) - (b.where === 'lobby' ? 0 : 1) || a.name.localeCompare(b.name)),

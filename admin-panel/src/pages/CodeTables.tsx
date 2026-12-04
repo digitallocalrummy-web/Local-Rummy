@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, Fragment } from 'react';
 import { ago, api, fmt, MODE_NAMES, signed } from '../api';
 import { useCanEdit } from '../auth';
 import { PageHeader } from '../components/Shell';
@@ -36,7 +36,12 @@ export default function CodeTables() {
   const [picked, setPicked] = useState<Map<string, any>>(new Map());
   const panel = useRef<HTMLDivElement>(null);
   const list = useQuery({ queryKey: ['code-tables', f], queryFn: () => api(`/api/admin/code-tables?status=${f}`), refetchInterval: 3_000 });
-  const rows: any[] = list.data?.rows ?? [];
+  const rawRows: any[] = list.data?.rows ?? [];
+  // tables in play first, then tables still waiting for players, then the rest; each with a heading
+  const groupOf = (x: any) => (x.status === 'playing' ? 0 : x.status === 'open' ? 1 : 2);
+  const rows = [...rawRows].sort((a, b) => groupOf(a) - groupOf(b));
+  const GROUP_NAMES = ['Playing now', 'Waiting for players', 'Finished, expired or cancelled'];
+  const heading = (i: number) => (i === 0 || groupOf(rows[i]) !== groupOf(rows[i - 1]) ? `${GROUP_NAMES[groupOf(rows[i])]} · ${rows.filter((r) => groupOf(r) === groupOf(rows[i])).length}` : null);
   const selId = sel ?? rows[0]?.id ?? null;
   const pick = (id: number) => {
     setSel(id);
@@ -48,14 +53,15 @@ export default function CodeTables() {
       <PageHeader title="Code tables" sub="Create a table, share its code with players, and follow it from the first seat to the final result.">
         {canEdit && <Button variant="gold" onClick={() => setCreating(true)}>+ Create code table</Button>}
       </PageHeader>
-      <OnlinePlayers picked={picked} setPicked={setPicked} canEdit={canEdit} onInvite={() => setCreating(true)} />
+      <OnlinePlayers picked={picked} setPicked={setPicked} canEdit={canEdit} onInvite={() => setCreating(true)} onOpen={(cid) => { setF('active'); pick(cid); }} />
       <Chips label="Show" value={f} onChange={(v) => { setF(v); setSel(null); }} options={[{ value: 'active', label: 'Active' }, { value: 'ended', label: 'Ended' }, { value: 'all', label: 'All' }]} />
 
       <section className="flex flex-wrap items-start gap-4">
         <Card className="flex-[999_1_520px] !p-2">
           <ul className="m-0 flex list-none flex-col gap-1.5 p-0 md:hidden">
-            {rows.map((x) => (
+            {rows.map((x, i) => (
               <li key={x.id}>
+                {heading(i) && <h3 className="m-0 px-2 pb-1 pt-3 text-[11px] font-extrabold tracking-[1.4px] text-soft">{heading(i)!.toUpperCase()}</h3>}
                 <button onClick={() => pick(x.id)} className={cx('flex w-full cursor-pointer items-center gap-3 rounded-xl border p-3 text-left text-text', x.id === selId ? 'border-gold/45 bg-raised' : 'border-transparent bg-transparent')}>
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <b className="font-mono text-sm tracking-wider text-gold2">{x.displayCode}</b>
@@ -70,8 +76,12 @@ export default function CodeTables() {
           <div className="hidden md:block">
             <Table head={['Code', 'Game', 'Players', 'Entry', 'Who can join', f === 'active' ? 'Expires' : 'Ended', 'Status']}
               empty={!rows.length && <Empty>{list.isLoading ? 'Loading…' : f === 'active' ? 'No active code tables. Create one to get a code to share.' : 'Nothing here yet.'}</Empty>}>
-              {rows.map((x) => (
-                <tr key={x.id} className={cx(x.id === selId && '[&_td]:bg-gold/7')}>
+              {rows.map((x, i) => (
+                <Fragment key={x.id}>
+                {heading(i) && (
+                  <tr><td colSpan={7} className="!border-b-0 !pb-1 !pt-4 text-[11px] font-extrabold tracking-[1.4px] text-soft">{heading(i)!.toUpperCase()}</td></tr>
+                )}
+                <tr className={cx(x.id === selId && '[&_td]:bg-gold/7')}>
                   <td className="whitespace-nowrap">
                     <button onClick={() => pick(x.id)} aria-label={`Open code table ${x.displayCode}`} className="cursor-pointer border-0 bg-transparent p-0 text-left font-mono text-[13px] font-extrabold tracking-wider text-gold2 underline decoration-line2 underline-offset-[3px]">{x.displayCode}</button>
                     {x.title && <span className="block max-w-[180px] truncate text-[11px] text-mute">{x.title}</span>}
@@ -83,6 +93,7 @@ export default function CodeTables() {
                   <td className="text-mute">{x.status === 'open' || x.status === 'playing' ? (x.status === 'playing' ? 'Started' : left(x.expiresAt)) : when(x.endedAt)}</td>
                   <td><StatusPill s={x.status} /></td>
                 </tr>
+                </Fragment>
               ))}
             </Table>
           </div>
@@ -97,7 +108,7 @@ export default function CodeTables() {
 
 // ---------------------------------------------------------------- online players
 
-function OnlinePlayers({ picked, setPicked, canEdit, onInvite }: { picked: Map<string, any>; setPicked: (m: Map<string, any>) => void; canEdit: boolean; onInvite: () => void }) {
+function OnlinePlayers({ picked, setPicked, canEdit, onInvite, onOpen }: { picked: Map<string, any>; setPicked: (m: Map<string, any>) => void; canEdit: boolean; onInvite: () => void; onOpen: (codeTableId: number) => void }) {
   const q = useQuery({ queryKey: ['online-players'], queryFn: () => api('/api/admin/online-players'), refetchInterval: 4_000 });
   const rows: any[] = q.data?.rows ?? [];
   const [find, setFind] = useState('');
@@ -108,6 +119,13 @@ function OnlinePlayers({ picked, setPicked, canEdit, onInvite }: { picked: Map<s
     setPicked(m);
   };
   const free = shown.filter((p) => p.where === 'lobby');
+  // players at a table, grouped by table (playing tables first)
+  const tables = Object.values(shown.filter((p) => p.where !== 'lobby').reduce<Record<string, any>>((acc, p) => {
+    const key = p.table?.id ?? p.id;
+    acc[key] ??= { key, label: p.table?.code ?? 'Table with AI', codeTableId: p.table?.codeTableId ?? null, mode: p.table?.mode ?? null, playing: p.where === 'playing', players: [] };
+    acc[key].players.push(p);
+    return acc;
+  }, {})).sort((a: any, b: any) => Number(b.playing) - Number(a.playing) || String(a.label).localeCompare(String(b.label)));
   const allOn = free.length > 0 && free.every((p) => picked.has(p.id));
   return (
     <Card title={<span className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-ok" aria-hidden="true" />Players online now · {rows.length}</span>}
@@ -128,25 +146,60 @@ function OnlinePlayers({ picked, setPicked, canEdit, onInvite }: { picked: Map<s
         {picked.size > 0 && <button onClick={() => setPicked(new Map())} className="cursor-pointer border-0 bg-transparent text-xs font-bold text-mute underline">Clear selection ({picked.size})</button>}
       </div>
       {shown.length ? (
-        <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-2 p-0">
-          {shown.map((p) => {
-            const on = picked.has(p.id);
-            const busy = p.where !== 'lobby';
-            return (
-              <li key={p.id}>
-                <label className={cx('flex cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2', on ? 'border-gold/60 bg-gold/10' : 'border-line bg-raised hover:border-line2', !canEdit && 'cursor-default')}>
-                  {canEdit && <input type="checkbox" checked={on} onChange={() => toggle(p)} className="h-4 w-4 flex-none accent-[var(--color-gold)]" aria-label={`Select ${p.name}`} />}
-                  <Avatar name={p.name} color={p.color} emoji={p.avatar} photo={p.photoUrl} size={34} />
-                  <span className="min-w-0 flex-1 text-[13px]">
-                    <b className="block truncate">{p.name}</b>
-                    <span className="block truncate text-[11px] text-mute"><span className="font-mono text-gold2">{p.code}</span> · {fmt(p.chips)} chips</span>
-                  </span>
-                  <Pill tone={busy ? (p.where === 'playing' ? 'warn' : 'info') : 'ok'}>{busy ? (p.where === 'playing' ? 'Playing' : 'Waiting') : 'Lobby'}</Pill>
-                </label>
-              </li>
-            );
-          })}
-        </ul>
+        <div className="flex flex-col gap-4">
+          {/* not at any table: these can be invited */}
+          <section aria-labelledby="op-free">
+            <h3 id="op-free" className="m-0 mb-2 text-[11px] font-extrabold tracking-[1.4px] text-soft">AVAILABLE · {free.length}</h3>
+            {free.length ? (
+              <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-2 p-0">
+                {free.map((p) => {
+                  const on = picked.has(p.id);
+                  return (
+                    <li key={p.id}>
+                      <label className={cx('flex cursor-pointer items-center gap-2.5 rounded-xl border px-2.5 py-2', on ? 'border-gold/60 bg-gold/10' : 'border-line bg-raised hover:border-line2', !canEdit && 'cursor-default')}>
+                        {canEdit && <input type="checkbox" checked={on} onChange={() => toggle(p)} className="h-4 w-4 flex-none accent-[var(--color-gold)]" aria-label={`Select ${p.name}`} />}
+                        <Avatar name={p.name} color={p.color} emoji={p.avatar} photo={p.photoUrl} size={34} />
+                        <span className="min-w-0 flex-1 text-[13px]">
+                          <b className="block truncate">{p.name}</b>
+                          <span className="block truncate text-[11px] text-mute"><span className="font-mono text-gold2">{p.code}</span> · {fmt(p.chips)} chips</span>
+                        </span>
+                        <Pill tone="ok">Lobby</Pill>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : <p className="m-0 text-xs text-mute">Everyone online is at a table.</p>}
+          </section>
+
+          {/* at a table: one box per table code, with its players */}
+          {tables.length > 0 && (
+            <section aria-labelledby="op-tables">
+              <h3 id="op-tables" className="m-0 mb-2 text-[11px] font-extrabold tracking-[1.4px] text-soft">AT TABLES · {tables.length} {tables.length === 1 ? 'table' : 'tables'}</h3>
+              <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-2 p-0">
+                {tables.map((t) => (
+                  <li key={t.key} className={cx('rounded-xl border px-3 py-2.5', t.playing ? 'border-warn/40 bg-warn/5' : 'border-info/40 bg-info/5')}>
+                    <div className="mb-2 flex items-center gap-2">
+                      {t.codeTableId ? (
+                        <button onClick={() => onOpen(t.codeTableId)} aria-label={`Open code table ${t.label}`} className="cursor-pointer border-0 bg-transparent p-0 font-mono text-[13px] font-extrabold tracking-wider text-gold2 underline decoration-line2 underline-offset-[3px]">{t.label}</button>
+                      ) : <span className="font-mono text-[13px] font-extrabold tracking-wider text-gold2">{t.label}</span>}
+                      {t.mode && <span className="text-[11px] text-mute">{MODE_NAMES[t.mode] ?? t.mode}</span>}
+                      <span className="ml-auto"><Pill tone={t.playing ? 'warn' : 'info'}>{t.playing ? 'Playing' : 'Waiting'}</Pill></span>
+                    </div>
+                    <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
+                      {t.players.map((p: any) => (
+                        <li key={p.id} className="flex items-center gap-1.5 rounded-full border border-line bg-raised py-1 pl-1 pr-2.5 text-[12px]">
+                          <Avatar name={p.name} color={p.color} emoji={p.avatar} photo={p.photoUrl} size={22} />
+                          <b>{p.name}</b><span className="font-mono text-[10px] text-mute">{p.code}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
       ) : <Empty>{q.isLoading ? 'Loading…' : rows.length ? 'No one matches.' : 'Nobody has the app open right now. Players appear here as soon as they open Local Rummy.'}</Empty>}
     </Card>
   );

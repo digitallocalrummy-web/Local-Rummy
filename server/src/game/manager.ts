@@ -454,7 +454,7 @@ export function isOnline(playerId: string) { return online.has(playerId); }
 export function playerWhere(playerId: string) {
   const id = playerTable.get(playerId);
   const t = id ? tables.get(id) : undefined;
-  return t && t.phase !== 'ended' ? { tableId: t.id, phase: t.phase, code: t.privateCode, official: t.codeTableId != null } : null;
+  return t && t.phase !== 'ended' ? { tableId: t.id, phase: t.phase, code: t.privateCode, official: t.codeTableId != null, codeTableId: t.codeTableId ?? null, mode: t.mode } : null;
 }
 
 function invitePayload(t: Table, row: CodeRow) {
