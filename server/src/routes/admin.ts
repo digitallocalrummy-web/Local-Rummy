@@ -114,6 +114,29 @@ export async function adminRoutes(app: FastifyInstance) {
       return playerRow(p);
     });
 
+    // Delete a player and everything that is theirs (super admin only). Not while they are at a table.
+    r.post('/api/admin/players/:id/delete', superOnly, async (req, reply) => {
+      const { id } = req.params as { id: string };
+      const p = await db.query.players.findFirst({ where: eq(P.id, id) });
+      if (!p) return reply.code(404).send({ error: 'Player not found.' });
+      const at = playerWhere(id);
+      if (at && at.phase === 'playing') return reply.code(409).send({ error: 'This player is in a game right now. Wait for it to end, or cancel that table first.' });
+      kickPlayer(id); // leaves a waiting table (entry refunded) and closes the app's connection
+      await db.transaction(async (tx) => {
+        const own = await tx.select({ id: schema.tickets.id }).from(schema.tickets).where(eq(schema.tickets.playerId, id));
+        if (own.length) await tx.delete(schema.ticketMessages).where(inArray(schema.ticketMessages.ticketId, own.map((t) => t.id)));
+        await tx.delete(schema.tickets).where(eq(schema.tickets.playerId, id));
+        await tx.update(schema.tickets).set({ againstPlayerId: null }).where(eq(schema.tickets.againstPlayerId, id));
+        await tx.update(schema.games).set({ winnerPlayerId: null }).where(eq(schema.games.winnerPlayerId, id));
+        await tx.delete(schema.gamePlayers).where(eq(schema.gamePlayers.playerId, id));
+        await tx.delete(schema.chipTxs).where(eq(schema.chipTxs.playerId, id));
+        await tx.delete(schema.topupRequests).where(eq(schema.topupRequests.playerId, id));
+        await tx.delete(P).where(eq(P.id, id));
+      });
+      req.log.info({ player: p.code, by: req.admin!.name }, 'player deleted');
+      return { ok: true, name: p.name, code: p.code };
+    });
+
     r.post('/api/admin/players/:id/chips', canEdit, async (req, reply) => {
       const { id } = req.params as { id: string };
       const body = z.object({ amount: z.number().int().refine((n) => n !== 0), reason: z.string().trim().min(3).max(120) }).safeParse(req.body);

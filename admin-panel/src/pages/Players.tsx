@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { ago, api, fmt, MODE_NAMES, signed } from '../api';
-import { useCanEdit } from '../auth';
+import { useAuth, useCanEdit } from '../auth';
 import { PageHeader } from '../components/Shell';
 import { Avatar, Button, Card, Chips, Empty, Field, Label, Pill, Table, Toast, cx, inputCls } from '../components/ui';
 
@@ -12,17 +12,13 @@ export default function Players() {
   const [q, setQ] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  // the player whose details are open (a side panel on desktop, full screen on phones)
   const [sel, setSel] = useState<string | null>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const open = (id: string) => {
-    setSel(id);
-    // on phones the details sit below the list, so bring them into view
-    if (window.innerWidth < 768) setTimeout(() => panel.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
-  };
+  const open = (id: string) => setSel(id);
   useEffect(() => { const t = setTimeout(() => { setSearch(q); setPage(1); }, 300); return () => clearTimeout(t); }, [q]);
   const list = useQuery({ queryKey: ['players', filter, search, page], queryFn: () => api(`/api/admin/players?filter=${filter}&page=${page}&q=${encodeURIComponent(search)}`) });
   const rows: any[] = list.data?.rows ?? [];
-  const selected = sel ?? rows[0]?.id ?? null;
+  const selected = sel;
   const pages = Math.max(1, Math.ceil((list.data?.total ?? 0) / 25));
   const exportCsv = () => {
     const head = 'Player ID,Name,Level,Chips,Games,Win rate,Status,Last active';
@@ -43,7 +39,7 @@ export default function Players() {
         <Chips label="Filter players" value={filter} onChange={(v) => { setFilter(v); setPage(1); }} options={[{ value: 'all', label: 'All players' }, { value: 'active', label: 'Active' }, { value: 'new', label: 'New this week' }, { value: 'blocked', label: 'Blocked' }]} />
       </section>
       <section className="flex flex-wrap items-start gap-4">
-        <Card className="flex-[999_1_560px] !p-2">
+        <Card className="min-w-0 flex-1 !p-2">
           <ul className="m-0 flex list-none flex-col gap-1.5 p-0 md:hidden">
             {rows.map((u) => (
               <li key={u.id}>
@@ -78,13 +74,38 @@ export default function Players() {
             <span className="flex items-center gap-2"><Button className="!h-8" disabled={page <= 1} onClick={() => setPage(page - 1)} aria-label="Previous page">‹</Button>Page {page} of {pages}<Button className="!h-8" disabled={page >= pages} onClick={() => setPage(page + 1)} aria-label="Next page">›</Button></span>
           </div>
         </Card>
-        {selected && <div ref={panel} className="flex min-w-0 flex-[1_1_320px] scroll-mt-16"><PlayerPanel id={selected} /></div>}
+        {selected && <PlayerDrawer id={selected} onClose={() => setSel(null)} />}
       </section>
     </>
   );
 }
 
-function PlayerPanel({ id }: { id: string }) {
+/** Player details over the page: a panel on the right on desktop, full screen on phones. */
+function PlayerDrawer({ id, onClose }: { id: string; onClose: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    box.current?.focus();
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', esc);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden'; // the page behind does not scroll
+    return () => { window.removeEventListener('keydown', esc); document.body.style.overflow = prev; };
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-40 flex justify-end bg-black/55" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Player details"
+        className="flex h-full w-full flex-col overflow-hidden bg-panel shadow-2xl outline-0 md:max-w-[460px] md:border-l md:border-line">
+        <div className="flex h-14 flex-none items-center justify-between border-b border-line px-4">
+          <span className="text-[11px] font-extrabold tracking-[1.4px] text-mute uppercase">Player details</span>
+          <button onClick={onClose} aria-label="Close" className="h-9 w-9 cursor-pointer rounded-lg border-0 bg-transparent text-2xl text-mute hover:bg-raised">×</button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain"><PlayerPanel id={id} onDeleted={onClose} /></div>
+      </div>
+    </div>
+  );
+}
+
+function PlayerPanel({ id, onDeleted }: { id: string; onDeleted: () => void }) {
   const qc = useQueryClient();
   const canEdit = useCanEdit();
   const p = useQuery({ queryKey: ['player', id], queryFn: () => api(`/api/admin/players/${id}`) });
@@ -93,6 +114,12 @@ function PlayerPanel({ id }: { id: string }) {
   const [msg, setMsg] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   const refresh = () => { qc.invalidateQueries({ queryKey: ['player', id] }); qc.invalidateQueries({ queryKey: ['players'] }); };
   const block = useMutation({ mutationFn: (blocked: boolean) => api(`/api/admin/players/${id}/block`, { body: { blocked } }), onSuccess: refresh });
+  const { admin } = useAuth();
+  const del = useMutation({
+    mutationFn: () => api(`/api/admin/players/${id}/delete`, { body: {} }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['players'] }); onDeleted(); },
+    onError: (e) => setMsg({ tone: 'bad', text: (e as Error).message }),
+  });
   const chips = useMutation({
     mutationFn: () => api(`/api/admin/players/${id}/chips`, { body: { amount: Number(amount), reason } }),
     onSuccess: (r) => { setMsg({ tone: 'ok', text: `Done. Balance is now ${fmt(r.chips)}.` }); setAmount(''); setReason(''); refresh(); },
@@ -100,9 +127,9 @@ function PlayerPanel({ id }: { id: string }) {
   });
   useEffect(() => setMsg(null), [id]);
   const d = p.data;
-  if (!d) return <Card className="flex-[1_1_320px]"><span className="text-mute">Loading…</span></Card>;
+  if (!d) return <div className="p-5 text-mute">Loading…</div>;
   return (
-    <aside aria-label="Player details" className="flex min-w-0 flex-[1_1_320px] flex-col gap-4 rounded-[14px] border border-line bg-panel p-5">
+    <aside className="flex min-w-0 flex-col gap-4 p-5">
       <div className="flex items-center gap-3.5"><Avatar name={d.name} color={d.color} emoji={d.avatar} photo={d.photoUrl} size={56} ring /><div className="min-w-0 flex-1"><b className="block text-lg">{d.name}</b><span className="text-xs text-mute">{d.code} · joined {new Date(d.createdAt).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</span></div></div>
       <div className="grid grid-cols-2 gap-2.5">
         {[['Chips', fmt(d.chips), true], ['Level', d.level], ['Games', d.gamesPlayed], ['Win rate', d.winRate + '%']].map(([l, v, g]) => (
@@ -129,6 +156,16 @@ function PlayerPanel({ id }: { id: string }) {
         </form>
       )}
       {canEdit && <Button variant="danger" onClick={() => block.mutate(d.status !== 'blocked')} disabled={block.isPending}>{d.status === 'blocked' ? 'Unblock player' : 'Block player'}</Button>}
+      {admin?.role === 'super' && (
+        <div className="flex flex-col gap-2 border-t border-line pt-4">
+          <Label>Delete player</Label>
+          <span className="text-xs text-mute">Removes this account with its chips, games and chip history. This cannot be undone. If they open the app again they start as a new player; use Block to keep them out.</span>
+          <Button variant="danger" disabled={del.isPending}
+            onClick={() => { if (confirm(`Delete ${d.name} (${d.code})?\n\nTheir account, ${fmt(d.chips)} chips, games and chip history will be removed. This cannot be undone.`)) del.mutate(); }}>
+            {del.isPending ? 'Deleting…' : 'Delete player'}
+          </Button>
+        </div>
+      )}
     </aside>
   );
 }
