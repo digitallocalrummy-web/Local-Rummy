@@ -98,6 +98,11 @@ async function settle(t: Table, r: TableResult) {
   setTimeout(() => { t.dispose(); tables.delete(t.id); }, 60_000);
 }
 
+/** Sends a socket event to every app a player has open. */
+export function emitToPlayer(playerId: string, event: string, payload: unknown) {
+  io?.to(playerRoom(playerId)).emit(event, payload);
+}
+
 async function pushWallet(playerId: string) {
   const p = await db.query.players.findFirst({ where: eq(schema.players.id, playerId), columns: { chips: true } });
   if (p) io?.to(playerRoom(playerId)).emit('wallet', { chips: p.chips });

@@ -100,6 +100,9 @@ interface SessionValue {
   lastResult: { result: TableResult; table: TableView } | null;
   /** After the app restarts mid-game: until when (local ms) the player can still get back in. */
   rejoinUntil: number | null;
+  /** The player's chip top-up request to the admin: 'sent' while waiting, then 'done' or 'dismissed'. */
+  topup: 'idle' | 'sent' | 'done' | 'dismissed';
+  requestTopup: (amount: number, context?: string) => Promise<void>;
   retry: () => void;
   refreshMe: () => Promise<void>;
   claimBonus: () => Promise<{ amount: number; chips: number }>;
@@ -154,6 +157,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [table, setTable] = useState<TableView | null>(null);
   const [lastResult, setLastResult] = useState<SessionValue['lastResult']>(null);
   const [rejoinUntil, setRejoinUntil] = useState<number | null>(null);
+  const [topup, setTopup] = useState<SessionValue['topup']>('idle');
   const token = useRef<string | null>(null);
   const socket = useRef<Socket | null>(null);
   const listeners = useRef(new Set<(e: TableEvent) => void>());
@@ -203,6 +207,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         s.on('connect_error', () => setConnected(false));
         s.on('config', (c: PublicConfig) => setConfig(c));
         s.on('wallet', (w: { chips: number }) => setMe((m) => (m ? { ...m, chips: w.chips } : m)));
+        s.on('topup', (t: { status: 'done' | 'dismissed'; chips?: number }) => {
+          setTopup(t.status);
+          if (t.chips != null) setMe((m) => (m ? { ...m, chips: t.chips! } : m));
+        });
         s.on('table', (v: TableView) => { tableRef.current = v; setTable(v); setNotice(null); });
         // the organiser removed us, or cancelled / expired the table before it started
         s.on('removed', (m: { message: string }) => { tableRef.current = null; setTable(null); setNotice(m.message); });
@@ -243,13 +251,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [meId, profileDone, call]);
 
   const value = useMemo<SessionValue>(() => ({
-    status, error, me, config, banners, connected, table, notice, invites, lastResult, rejoinUntil,
+    status, error, me, config, banners, connected, table, notice, invites, lastResult, rejoinUntil, topup,
     retry: () => setAttempt((a) => a + 1),
     refreshMe,
     claimBonus: async () => {
       const r = await call<{ amount: number; chips: number }>('/api/me/bonus', { body: {} });
       await refreshMe();
       return r;
+    },
+    requestTopup: async (amount: number, context?: string) => {
+      await call('/api/me/topup', { body: { amount: Math.max(0, Math.round(amount)), context } });
+      setTopup('sent');
     },
     refill: async () => {
       const r = await call<{ amount: number; chips: number }>('/api/me/refill', { body: {} });
@@ -271,12 +283,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     },
     joinPrivate: async (code) => {
       setTable(null); tableRef.current = null; setLastResult(null);
-      return emit('private:join', { code });
+      const r = await emit('private:join', { code });
+      if (r.ok) setTopup('idle');
+      return r;
     },
     joinInvite: async (inv) => {
       setTable(null); tableRef.current = null; setLastResult(null);
       const r = await emit('private:join', { code: inv.code });
-      setInvites((l) => l.filter((x) => x.id !== inv.id));
+      // keep the invitation when joining failed (e.g. not enough chips: the player can TOP UP and try again)
+      if (r.ok) { setInvites((l) => l.filter((x) => x.id !== inv.id)); setTopup('idle'); }
       return r;
     },
     declineInvite: (inv) => {
@@ -297,7 +312,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     onEvent: (fn) => { listeners.current.add(fn); return () => { listeners.current.delete(fn); }; },
     sendTicket: async (t) => { await call('/api/tickets', { body: t }); },
     tickets: () => call<any[]>('/api/tickets'),
-  }), [status, error, me, config, banners, connected, table, notice, invites, lastResult, rejoinUntil, call, emit, refreshMe]);
+  }), [status, error, me, config, banners, connected, table, notice, invites, lastResult, rejoinUntil, topup, call, emit, refreshMe]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

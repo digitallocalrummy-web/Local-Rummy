@@ -19,7 +19,8 @@ const GOLD3 = '#C9A24A';
 // ---------------------------------------------------------------- play with code
 
 export function CodePane({ z }: { z: Z }) {
-  const { joinPrivate, joinInvite, invites, config } = useSession();
+  const { joinPrivate, joinInvite, invites, me, topup, requestTopup } = useSession();
+  const [topBusy, setTopBusy] = useState(false);
   const { tap } = useSettings();
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -104,8 +105,31 @@ export function CodePane({ z }: { z: Z }) {
       </View>
       <AnimatedModal visible={!!lowBalance} title="NOT ENOUGH CHIPS" onClose={() => setLowBalance(null)} width={420}>
         <Text accessibilityLiveRegion="assertive" style={{ fontFamily: fonts.uiBold, fontSize: z(14), lineHeight: z(20), color: '#fff', marginBottom: z(6) }}>{"You don't have the minimum balance."}</Text>
-        <Text style={{ fontFamily: fonts.ui, fontSize: z(12), lineHeight: z(18), color: colors.text, marginBottom: z(14) }}>{lowBalance?.replace(/^You don't have the minimum balance\.\s*/, '')} {(config?.bonus.day1 ?? 1) > 0 ? 'Collect your daily bonus or ask the organiser for chips, then try again.' : 'Ask the organiser to add chips to your account, then try again.'}</Text>
-        <Pill z={z} label="OK" onPress={() => setLowBalance(null)} />
+        {(() => {
+          // TOP UP asks the organiser for the chips this table needs
+          const needed = Number(/needs ([\d,]+) chips/.exec(lowBalance ?? '')?.[1]?.replace(/,/g, '') ?? 0);
+          const more = Math.max(0, needed - (me?.chips ?? 0));
+          const sent = topup === 'sent';
+          return (
+            <>
+              <Text style={{ fontFamily: fonts.ui, fontSize: z(12), lineHeight: z(18), color: colors.text, marginBottom: z(14) }}>
+                {lowBalance?.replace(/^You don't have the minimum balance\.\s*/, '')}{' '}
+                {sent ? 'Top-up request sent. The organiser will add chips and you will get a notification; then join again.'
+                  : topup === 'dismissed' ? 'The organiser could not add chips right now. You can ask again.'
+                  : 'Tap TOP UP to ask the organiser to add chips to your account.'}
+              </Text>
+              <View style={{ flexDirection: 'row', gap: z(10) }}>
+                <Pill z={z} line label="Not now" onPress={() => setLowBalance(null)} style={{ flex: 1 }} fs={14} />
+                <Pill z={z} label={sent ? 'REQUEST SENT' : 'TOP UP'} busy={topBusy} disabled={sent} style={{ flex: 1.4 }}
+                  onPress={async () => {
+                    setTopBusy(true);
+                    try { await requestTopup(more, `table ${code.trim().toUpperCase()}`); tap('success'); } catch { /* the message stays; they can retry */ }
+                    setTopBusy(false);
+                  }} />
+              </View>
+            </>
+          );
+        })()}
       </AnimatedModal>
     </>
   );

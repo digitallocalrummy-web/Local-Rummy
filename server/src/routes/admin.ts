@@ -7,8 +7,8 @@ import { requireAdmin, signAdmin } from '../auth';
 import { configSchema, getConfig, getConfigMeta, saveConfig } from '../config';
 import { db, schema } from '../db';
 import { photoPath } from './player';
-import { cancelCodeTable, cancelTable, codeTableLive, isOnline, kickPlayer, liveTables, messageTable, newTableCode, onlineCount, onlinePlayerIds, openCodeTable, playerWhere, pushWallet, removeFromCodeTable, renotifyCodeTable, skipTurn, startCodeTable } from '../game/manager';
-import { sendPush } from '../push';
+import { cancelCodeTable, cancelTable, codeTableLive, emitToPlayer, isOnline, kickPlayer, liveTables, messageTable, newTableCode, onlineCount, onlinePlayerIds, openCodeTable, playerWhere, pushWallet, removeFromCodeTable, renotifyCodeTable, skipTurn, startCodeTable } from '../game/manager';
+import { pushToPlayers, sendPush } from '../push';
 import { InsufficientChips, moveChips } from '../wallet';
 import { bonusState, istDay } from './player';
 
@@ -124,11 +124,49 @@ export async function adminRoutes(app: FastifyInstance) {
       try {
         const chips = await moveChips(id, amount, amount > 0 ? 'admin_grant' : 'admin_remove', { note: reason, adminId: req.admin!.sub });
         await pushWallet(id);
+        // chips added by hand also answer the player's open top-up request
+        if (amount > 0) await closeTopups(id, 'done', req.admin!.sub, chips);
         return { chips };
       } catch (e) {
         if (e instanceof InsufficientChips) return reply.code(409).send({ error: 'The player does not have that many chips.' });
         throw e;
       }
+    });
+
+    // ---------- top-up requests (players asking for chips) ----------
+    const closeTopups = async (playerId: string, status: 'done' | 'dismissed', adminId: string, chips?: number) => {
+      const rows = await db.update(schema.topupRequests).set({ status, handledAt: new Date(), handledBy: adminId })
+        .where(and(eq(schema.topupRequests.playerId, playerId), eq(schema.topupRequests.status, 'pending'))).returning({ id: schema.topupRequests.id });
+      if (rows.length) emitToPlayer(playerId, 'topup', { status, chips });
+      return rows.length;
+    };
+    r.get('/api/admin/topups', async () => {
+      const T = schema.topupRequests, P = schema.players;
+      const rows = await db.select({
+        id: T.id, amount: T.amount, context: T.context, createdAt: T.createdAt,
+        playerId: P.id, name: P.name, code: P.code, chips: P.chips, color: P.color, avatar: P.avatar, photo: P.photo, photoVersion: P.photoVersion,
+      }).from(T).innerJoin(P, eq(P.id, T.playerId)).where(eq(T.status, 'pending')).orderBy(asc(T.createdAt)).limit(50);
+      return { rows: rows.map(({ photo, photoVersion, ...r }) => ({ ...r, photoUrl: photoPath({ id: r.playerId, photo, photoVersion }), online: isOnline(r.playerId) })) };
+    });
+    r.post('/api/admin/topups/:id/add', canEdit, async (req, reply) => {
+      const id = Number((req.params as { id: string }).id);
+      const b = z.object({ amount: z.number().int().min(1).max(10_000_000) }).safeParse(req.body);
+      if (!b.success) return reply.code(400).send({ error: 'Enter how many chips to add.' });
+      const row = await db.query.topupRequests.findFirst({ where: eq(schema.topupRequests.id, id) });
+      if (!row || row.status !== 'pending') return reply.code(409).send({ error: 'This request was already handled.' });
+      if (b.data.amount > 50_000 && req.admin!.role !== 'super') return reply.code(403).send({ error: 'Changes over 50,000 chips need a super admin.' });
+      const chips = await moveChips(row.playerId, b.data.amount, 'admin_grant', { note: `Top-up request${row.context ? ` · ${row.context}` : ''}`, adminId: req.admin!.sub });
+      await pushWallet(row.playerId);
+      await closeTopups(row.playerId, 'done', req.admin!.sub, chips);
+      pushToPlayers([row.playerId], `${b.data.amount.toLocaleString('en-IN')} chips added`, 'Your top-up is ready. Tap to join your table.', { kind: 'topup' }).catch(() => {});
+      return { ok: true, chips };
+    });
+    r.post('/api/admin/topups/:id/dismiss', canEdit, async (req, reply) => {
+      const id = Number((req.params as { id: string }).id);
+      const row = await db.query.topupRequests.findFirst({ where: eq(schema.topupRequests.id, id) });
+      if (!row || row.status !== 'pending') return reply.code(409).send({ error: 'This request was already handled.' });
+      await closeTopups(row.playerId, 'dismissed', req.admin!.sub);
+      return { ok: true };
     });
 
     // ---------- game settings ----------

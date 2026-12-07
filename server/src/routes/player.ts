@@ -137,6 +137,20 @@ export async function playerRoutes(app: FastifyInstance) {
     });
 
     /** Free top-up once a day when a player runs out of chips. */
+    // TOP UP: the player asks the admin for chips (e.g. not enough for a table). One open request per player.
+    auth.post('/api/me/topup', async (req, reply) => {
+      const b = z.object({ amount: z.number().int().min(0).max(10_000_000).default(0), context: z.string().trim().max(120).optional() }).safeParse(req.body ?? {});
+      if (!b.success) return reply.code(400).send({ error: 'Could not send the request.' });
+      const pid = req.player!.sub;
+      const open = await db.query.topupRequests.findFirst({ where: and(eq(schema.topupRequests.playerId, pid), eq(schema.topupRequests.status, 'pending')) });
+      if (open) {
+        await db.update(schema.topupRequests).set({ amount: Math.max(open.amount, b.data.amount), context: b.data.context ?? open.context, createdAt: new Date() }).where(eq(schema.topupRequests.id, open.id));
+        return { ok: true, id: open.id };
+      }
+      const [row] = await db.insert(schema.topupRequests).values({ playerId: pid, amount: b.data.amount, context: b.data.context ?? null }).returning();
+      return { ok: true, id: row.id };
+    });
+
     auth.post('/api/me/refill', async (req, reply) => {
       const cfg = getConfig();
       const p = await db.query.players.findFirst({ where: eq(schema.players.id, req.player!.sub) });

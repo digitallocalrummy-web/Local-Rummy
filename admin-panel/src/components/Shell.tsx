@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { api } from '../api';
 import { useAuth } from '../auth';
+import { TopupAlerts } from './TopupAlerts';
 import { Avatar, Crown, Icon, cx } from './ui';
 
 export const ICONS = {
@@ -110,6 +111,8 @@ export function Shell() {
         <main className="flex min-w-0 flex-col gap-4 px-4 pt-5 pb-28 sm:gap-5 sm:px-8 md:pt-6 md:pb-10">
           <Outlet />
         </main>
+        {/* players asking for chips: popup on every page */}
+        <TopupAlerts />
 
         {/* Phone: bottom tabs */}
         <nav aria-label="Main pages" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-nav/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">

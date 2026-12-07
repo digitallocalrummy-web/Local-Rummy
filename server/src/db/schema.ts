@@ -177,3 +177,17 @@ export const codeTables = pgTable('code_tables', {
   /** Final report: winner, every seat's points and chips, duration. */
   report: jsonb('report'),
 }, (t) => [index('code_tables_status_idx').on(t.status)]);
+
+/** A player asking the admin for chips (from the app's TOP UP button), shown to admins as a popup. */
+export const topupRequests = pgTable('topup_requests', {
+  id: serial('id').primaryKey(),
+  playerId: uuid('player_id').notNull().references(() => players.id, { onDelete: 'cascade' }),
+  /** Chips they need for the table (entry minus what they have), or 0 when not for a table. */
+  amount: integer('amount').notNull().default(0),
+  /** The table they wanted to join, e.g. "POOL 101 · 2 players · entry 500 · LR-MF67Y". */
+  context: text('context'),
+  status: text('status').notNull().default('pending'), // pending | done | dismissed
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  handledAt: timestamp('handled_at', { withTimezone: true }),
+  handledBy: uuid('handled_by').references(() => admins.id),
+}, (t) => [index('topup_status_idx').on(t.status)]);

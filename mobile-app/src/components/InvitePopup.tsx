@@ -17,7 +17,7 @@ import { MODE_LABEL } from './TableSetup';
  * and a running game, with a chime. Join takes the player straight to the table's lobby.
  */
 export function InvitePopup() {
-  const { invites, table, joinInvite, declineInvite, me } = useSession();
+  const { invites, table, joinInvite, declineInvite, me, topup, requestTopup } = useSession();
   const { sfx, tap } = useSettings();
   const path = usePathname();
   const { s } = useLayout();
@@ -37,6 +37,18 @@ export function InvitePopup() {
 
   if (!show || !inv) return null;
   const error = err?.id === inv.id ? err.text : null;
+  // not enough chips: TOP UP asks the organiser instead of JOIN TABLE
+  const chips = me?.chips ?? 0;
+  const lowErr = !!error && /minimum balance/i.test(error);
+  const needFromErr = lowErr ? Number(/needs ([\d,]+) chips/.exec(error!)?.[1]?.replace(/,/g, '') ?? 0) : 0;
+  const need = Math.max(inv.entry, needFromErr) - chips;
+  const short = need > 0;
+  const context = `${MODE_LABEL[inv.mode]} · ${inv.players} players · entry ${formatChips(inv.entry)} · ${inv.code}`;
+  const askTopup = async () => {
+    setBusy(true); setErr(null);
+    try { await requestTopup(need, context); tap('success'); } catch (e) { setErr({ id: inv.id, text: (e as Error).message }); }
+    setBusy(false);
+  };
 
   const join = async () => {
     setBusy(true); setErr(null);
@@ -70,10 +82,21 @@ export function InvitePopup() {
             <Text style={{ fontFamily: fonts.ui, fontSize: z(11), color: '#B5BFD3' }}>{inv.joined.length} already joined</Text>
           </View>
         )}
-        {error && <Text style={{ fontFamily: fonts.uiBold, fontSize: z(12), color: colors.loss, textAlign: 'center' }}>{error}</Text>}
+        {short ? (
+          <Text accessibilityLiveRegion="polite" style={{ fontFamily: fonts.uiBold, fontSize: z(12), lineHeight: z(17), color: topup === 'sent' ? colors.goldBright : topup === 'dismissed' ? colors.loss : '#F4C9C0', textAlign: 'center' }}>
+            {topup === 'sent' ? 'Top-up request sent. The organiser will add chips; you will get a notification, then you can join.'
+              : topup === 'dismissed' ? 'The organiser could not add chips right now. You can ask again.'
+              : `You have ${formatChips(chips)} chips and need ${formatChips(need)} more to join. Tap TOP UP to ask the organiser for chips.`}
+          </Text>
+        ) : topup === 'done' ? (
+          <Text accessibilityLiveRegion="polite" style={{ fontFamily: fonts.uiBold, fontSize: z(12), color: colors.success, textAlign: 'center' }}>Chips added. You can join now.</Text>
+        ) : null}
+        {error && !lowErr && <Text style={{ fontFamily: fonts.uiBold, fontSize: z(12), color: colors.loss, textAlign: 'center' }}>{error}</Text>}
         <View style={{ flexDirection: 'row', gap: z(10), alignSelf: 'stretch', marginTop: z(4) }}>
           <Pill z={z} line h={42} label="Not now" onPress={() => { tap(); declineInvite(inv); }} style={{ flex: 1 }} fs={14} />
-          <Pill z={z} h={42} label="JOIN TABLE" busy={busy} onPress={join} style={{ flex: 1.4 }} />
+          {short
+            ? <Pill z={z} h={42} label={topup === 'sent' ? 'REQUEST SENT' : 'TOP UP'} busy={busy} disabled={topup === 'sent'} onPress={askTopup} style={{ flex: 1.4 }} />
+            : <Pill z={z} h={42} label="JOIN TABLE" busy={busy} onPress={join} style={{ flex: 1.4 }} />}
         </View>
         {invites.length > 1 && <Text style={{ fontFamily: fonts.ui, fontSize: z(10), color: '#B5BFD3' }}>+{invites.length - 1} more invitation{invites.length > 2 ? 's' : ''}</Text>}
         <Pressable accessibilityRole="button" onPress={() => declineInvite(inv)} style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }} accessibilityLabel="Dismiss invitation" />
