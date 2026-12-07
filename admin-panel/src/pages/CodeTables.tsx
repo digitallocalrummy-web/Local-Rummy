@@ -4,6 +4,7 @@ import { ago, api, fmt, MODE_NAMES, signed } from '../api';
 import { useCanEdit } from '../auth';
 import { PageHeader } from '../components/Shell';
 import { Avatar, Button, Card, Chips, Empty, Field, Label, Pill, SuitCard, Table, Toast, cx, inputCls } from '../components/ui';
+import { WatchGame } from '../components/WatchGame';
 
 type Status = 'open' | 'playing' | 'finished' | 'cancelled' | 'expired' | 'scheduled';
 const STATUS: Record<Status, { label: string; tone: 'info' | 'ok' | 'gold' | 'mute' | 'bad' | 'warn' }> = {
@@ -220,6 +221,7 @@ function OnlinePlayers({ picked, setPicked, canEdit, onInvite, onOpen }: { picke
 // ---------------------------------------------------------------- detail
 
 function Detail({ id, canEdit }: { id: number; canEdit: boolean }) {
+  const [watch, setWatch] = useState(false);
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['code-table', id], queryFn: () => api(`/api/admin/code-tables/${id}`), refetchInterval: 2_000 });
   const [msg, setMsg] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
@@ -382,6 +384,8 @@ function Detail({ id, canEdit }: { id: number; canEdit: boolean }) {
       {/* playing: live view */}
       {d.status === 'playing' && d.table && (
         <>
+          <Button variant="gold" onClick={() => setWatch(true)}>👁 Watch game live</Button>
+          {watch && <WatchGame tableId={d.table.id} title={`${d.displayCode}${d.title ? ` · ${d.title}` : ''}`} onClose={() => setWatch(false)} />}
           <div className="flex gap-2.5">
             {[['Wild joker', <SuitCard key="w" c={d.table.wild} />], ['Open card', <SuitCard key="o" c={d.table.open} />], ['Turns', <b key="t" className="text-white">{d.table.turnCount}</b>]].map(([l, v], i) => (
               <div key={i} className="flex-1 rounded-[10px] border border-[#1E6B45] bg-felt px-3 py-2.5"><Label className="!text-[#CFE3D6]">{l}</Label><span className="mt-0.5 block text-lg">{v}</span></div>
@@ -455,7 +459,8 @@ export function CreateDialog({ onClose, onCreated, preset, schedule = false }: {
   const [ids, setIds] = useState(preset.map((p) => p.code).join(', '));
   const [exp, setExp] = useState(60);
   const [at, setAt] = useState('');
-  const [auto, setAuto] = useState(false);
+  // scheduled games start by themselves once every invited player has joined
+  const [auto, setAuto] = useState(schedule);
   const [joker, setJoker] = useState<'open' | 'closed'>('open');
   const [games, setGames] = useState(1);
   // platform fee for this table: starts at the Game Setup default (0% unless the admin changed it)
@@ -587,7 +592,7 @@ export function CreateDialog({ onClose, onCreated, preset, schedule = false }: {
             <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
               <legend className="mb-1.5 text-[11px] font-extrabold tracking-[1.4px] text-mute uppercase">When</legend>
               <label className="flex cursor-pointer items-center gap-2 text-sm"><input type="radio" name="when" checked={!later} onChange={() => setLater(false)} /> Open the table now</label>
-              <label className="flex cursor-pointer items-center gap-2 text-sm"><input type="radio" name="when" checked={later} onChange={() => setLater(true)} /> Schedule for later</label>
+              <label className="flex cursor-pointer items-center gap-2 text-sm"><input type="radio" name="when" checked={later} onChange={() => { setLater(true); setAuto(true); }} /> Schedule for later</label>
               {later && (
                 <Field label="Start date and time" id="ct-start" hint="Players get a notification now, a reminder 10 minutes before, and an invitation when the table opens.">
                   <input id="ct-start" type="datetime-local" value={startAt} onChange={(e) => setStartAt(e.target.value)} className={cx(inputCls, 'max-w-[260px]')} />

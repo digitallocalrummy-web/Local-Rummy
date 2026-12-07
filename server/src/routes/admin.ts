@@ -311,8 +311,9 @@ export async function adminRoutes(app: FastifyInstance) {
       if (expiresAt.getTime() < from + 60_000) return reply.code(400).send({ error: startsAt ? 'The code must stay open after the start time.' : 'Choose an expiry time in the future.' });
       if (expiresAt.getTime() > from + 7 * 24 * 3600_000) return reply.code(400).send({ error: 'Codes can last at most 7 days.' });
       const [row] = await db.insert(schema.codeTables).values({
-        code: newTableCode(), title: b.title || null, mode: b.mode, players: b.players, entry: b.entry,
-        allow, autoStart: b.autoStart, jokerMode: b.jokerMode, games: b.games, feePercent: b.feePercent ?? getConfig().feePercent ?? 0, expiresAt, createdBy: req.admin!.sub,
+        // scheduled for invited players: one seat each, and it starts by itself once all of them have joined
+        code: newTableCode(), title: b.title || null, mode: b.mode, players: startsAt && allow.length ? allow.length : b.players, entry: b.entry,
+        allow, autoStart: startsAt ? true : b.autoStart, jokerMode: b.jokerMode, games: b.games, feePercent: b.feePercent ?? getConfig().feePercent ?? 0, expiresAt, createdBy: req.admin!.sub,
         ...(startsAt ? { startsAt, status: 'scheduled' as const } : {}),
       }).returning();
       if (startsAt) await notifyScheduled(row); // opens later, by the scheduler

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { ago, api, fmt, MODE_NAMES } from '../api';
 import { useCanEdit } from '../auth';
+import { WatchGame } from '../components/WatchGame';
 import { PageHeader } from '../components/Shell';
 import { Avatar, Button, Card, Chips, Empty, Kpi, Label, Pill, SuitCard, Table, Toast, cx, inputCls } from '../components/ui';
 
@@ -15,6 +16,7 @@ export default function LiveTables() {
   const canEdit = useCanEdit();
   const [f, setF] = useState<F>('all');
   const [sel, setSel] = useState<string | null>(null);
+  const [watch, setWatch] = useState<string | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const pick = (id: string) => {
     setSel(id); setMsg(null);
@@ -74,6 +76,7 @@ export default function LiveTables() {
         {t && (
           <aside ref={panel} aria-label="Table details" className="scroll-mt-16 flex min-w-0 flex-[1_1_340px] flex-col gap-3.5 rounded-[14px] border border-line bg-panel p-5">
             <div className="flex items-center gap-2.5"><div className="min-w-0 flex-1"><b className="text-xl">Table {t.id}</b><span className="block text-xs text-mute">{MODE_NAMES[t.mode]} · entry {t.entry ? fmt(t.entry) : 'free'} · {t.humans} real player{t.humans === 1 ? '' : 's'}{t.privateCode ? ` · friends table, code ${t.privateCode}` : ''}</span></div><TableStatus s={t.status} /></div>
+            {t.phase === 'playing' && <Button variant="gold" onClick={() => setWatch(t.id)}>👁 Watch game live</Button>}
             <div className="flex gap-2.5">
               {[['Wild joker', <SuitCard key="w" c={t.wild} />], ['Open card', <SuitCard key="o" c={t.open} />], ['Deck left', <b key="d" className="text-white">{t.deckCount}</b>]].map(([l, v], i) => (
                 <div key={i} className="flex-1 rounded-[10px] border border-[#1E6B45] bg-felt px-3 py-2.5"><Label className="!text-[#CFE3D6]">{l}</Label><span className="mt-0.5 block text-lg">{v}</span></div>
@@ -107,6 +110,7 @@ export default function LiveTables() {
           </aside>
         )}
       </section>
+      {watch && <WatchGame tableId={watch} onClose={() => setWatch(null)} />}
     </>
   );
 }
