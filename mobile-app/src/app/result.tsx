@@ -77,7 +77,7 @@ export default function Result() {
   const title = !result ? 'DEAL OVER' : result.reason === 'cancelled' ? 'DEAL CANCELLED' : won ? (t?.size === 1 ? 'HAND COMPLETE' : result.match ? 'YOU WIN THE MATCH' : 'YOU WIN') : 'DEAL OVER';
   const sub = !result ? '' : result.reason === 'cancelled' ? 'ENDED BY LOCAL RUMMY · ENTRIES REFUNDED'
     : result.match ? `BEST OF ${result.match.of} · ${won ? 'YOU' : result.seats.find((r) => r.won)?.name?.toUpperCase() ?? 'NOBODY'} WON ${result.match.wins[result.winnerIdx ?? -1] ?? 0} OF ${result.match.played} GAMES`
-    : `${won ? 'VALID DECLARATION' : `${result.seats.find((r) => r.won)?.name?.toUpperCase() ?? 'NOBODY'} WON`} · ${t ? MODE_LABEL[t.mode] : ''}`;
+    : `${won ? (result.reason === 'others_dropped' ? 'ALL OTHERS DROPPED' : result.reason === 'others_left' ? 'ALL OTHERS LEFT' : 'VALID DECLARATION') : `${result.seats.find((r) => r.won)?.name?.toUpperCase() ?? 'NOBODY'} WON`} · ${t ? MODE_LABEL[t.mode] : ''}`;
   const animations = anim && won;
   const crown = useSharedValue(0);
   const shine = useSharedValue(0.4);

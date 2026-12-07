@@ -445,6 +445,7 @@ export function openCodeTable(row: CodeRow, notify = false): Table {
   t.holdStart = !row.autoStart;
   t.jokerMode = row.jokerMode === 'closed' ? 'closed' : 'open';
   t.matchOf = Math.min(4, Math.max(1, row.games ?? 1));
+  if (row.feePercent != null) t.feePercent = row.feePercent;
   tables.set(t.id, t);
   db.update(schema.codeTables).set({ tableCode: t.id }).where(eq(schema.codeTables.id, row.id)).catch(() => {});
   const ms = Math.min(row.expiresAt.getTime() - Date.now(), 2 ** 31 - 1);

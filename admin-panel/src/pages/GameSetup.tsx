@@ -132,9 +132,9 @@ export default function GameSetup() {
               ))}
             </div>
           ))}
-          {rule('Platform fee', (() => {
+          {rule('Default game fee', (() => {
             const pct = d.feePercent ?? 0, pot = 3 * 200, fee = Math.round((pot * pct) / 100);
-            return `Kept from what the losers pay; the winner gets the rest. Example, 4 players at 200 entry: losers pay ${pot}, winner gets ${pot - fee}, platform keeps ${fee}`;
+            return `Filled in when you create a table; you can change it for each table there. 0% = no fee. Example, 4 players at 200 entry: losers pay ${pot}, winner gets ${pot - fee}, platform keeps ${fee}`;
           })(), <Stepper label="platform fee percent" value={d.feePercent ?? 0} min={0} max={50} step={1} suffix="%" onChange={(v) => c.edit((x) => { x.feePercent = v; })} />)}
           {rule('AI player strength', 'Hard: plays to declare fast, picks useful open cards, avoids feeding you, drops hopeless hands', (
             <div role="radiogroup" aria-label="AI player strength" className="flex overflow-hidden rounded-lg border border-line">

@@ -162,3 +162,22 @@ test('platform fee: 4 players at 200, 25% fee → winner gets 450, platform keep
   assert.equal(t.result!.fee, 150);
   t.dispose();
 });
+
+test('a table\'s own game fee overrides the Game Setup default', () => {
+  const t = new Table('points', 4, 200, { ...defaultConfig, payout: 'pot', feePercent: 25 }, { onChange: () => {}, onEvent: () => {}, onEnd: () => {} });
+  t.feePercent = 10;
+  for (let i = 0; i < 4; i++) t.addHuman({ id: 'g' + i, name: 'P' + i, code: 'P', color: '#123' }, 200);
+  t.finish(0, 'declared');
+  assert.equal(t.result!.fee, 60);
+  assert.equal(t.result!.seats[0].chips, 540);
+  t.dispose();
+});
+
+test('no fee by default', () => {
+  const t = new Table('points', 4, 200, { ...defaultConfig, payout: 'pot' }, { onChange: () => {}, onEvent: () => {}, onEnd: () => {} });
+  for (let i = 0; i < 4; i++) t.addHuman({ id: 'h' + i, name: 'P' + i, code: 'P', color: '#123' }, 200);
+  t.finish(1, 'declared');
+  assert.equal(t.result!.seats[1].chips, 600);
+  assert.equal(t.result!.fee, 0);
+  t.dispose();
+});

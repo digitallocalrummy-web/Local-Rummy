@@ -164,6 +164,8 @@ export const codeTables = pgTable('code_tables', {
   jokerMode: text('joker_mode').notNull().default('open'),
   /** How many games (deals) the table plays as one match: 1 = a single game, 2–4 = best of N. */
   games: integer('games').notNull().default(1),
+  /** Platform fee for this table, % of what the losers pay (null = the Game Setup default). */
+  feePercent: integer('fee_percent'),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   status: codeTableStatus('status').notNull().default('open'),
   /** Id of the live table (T-…) while open or playing, and of the finished game. */

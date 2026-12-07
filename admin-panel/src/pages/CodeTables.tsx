@@ -86,7 +86,7 @@ export default function CodeTables() {
                     <button onClick={() => pick(x.id)} aria-label={`Open code table ${x.displayCode}`} className="cursor-pointer border-0 bg-transparent p-0 text-left font-mono text-[13px] font-extrabold tracking-wider text-gold2 underline decoration-line2 underline-offset-[3px]">{x.displayCode}</button>
                     {x.title && <span className="block max-w-[180px] truncate text-[11px] text-mute">{x.title}</span>}
                   </td>
-                  <td>{MODE_NAMES[x.mode]}<span className="block text-[11px] text-mute">{x.jokerMode === 'closed' ? 'Closed Joker' : 'Open Joker'}{(x.games ?? 1) > 1 ? ` · best of ${x.games}` : ''}</span></td>
+                  <td>{MODE_NAMES[x.mode]}<span className="block text-[11px] text-mute">{x.jokerMode === 'closed' ? 'Closed Joker' : 'Open Joker'}{(x.games ?? 1) > 1 ? ` · best of ${x.games}` : ''}{x.entry && x.feePercent ? ` · fee ${x.feePercent}%` : ''}</span></td>
                   <td>{x.status === 'open' ? `${x.seated} / ${x.players} joined` : x.players}</td>
                   <td className="font-bold text-gold2">{x.entry ? fmt(x.entry) : 'Free'}</td>
                   <td className="text-mute">{x.allow.length ? `${x.allow.length} invited` : 'Anyone with code'}</td>
@@ -255,7 +255,7 @@ function Detail({ id, canEdit }: { id: number; canEdit: boolean }) {
         <div className="min-w-0 flex-1">
           <Label>Table code</Label>
           <b className="block font-mono text-[30px] leading-tight tracking-[0.14em] text-gold2">{d.displayCode}</b>
-          <span className="block text-xs text-mute">{d.title ? `${d.title} · ` : ''}{MODE_NAMES[d.mode]} · {d.jokerMode === 'closed' ? 'Closed Joker' : 'Open Joker'} · {(d.games ?? 1) > 1 ? `best of ${d.games} games · ` : ''} {d.players} players · {d.entry ? `entry ${fmt(d.entry)} chips` : 'free'}</span>
+          <span className="block text-xs text-mute">{d.title ? `${d.title} · ` : ''}{MODE_NAMES[d.mode]} · {d.jokerMode === 'closed' ? 'Closed Joker' : 'Open Joker'} · {(d.games ?? 1) > 1 ? `best of ${d.games} games · ` : ''} {d.players} players · {d.entry ? `entry ${fmt(d.entry)} chips · game fee ${d.feePercent ?? 0}%` : 'free'}</span>
         </div>
         <StatusPill s={d.status} />
       </div>
@@ -417,6 +417,9 @@ function CreateDialog({ onClose, onCreated, preset }: { onClose: () => void; onC
   const [auto, setAuto] = useState(false);
   const [joker, setJoker] = useState<'open' | 'closed'>('open');
   const [games, setGames] = useState(1);
+  // platform fee for this table: starts at the Game Setup default (0% unless the admin changed it)
+  const [feeSet, setFee] = useState<number | null>(null);
+  const fee = feeSet ?? cfg.data?.config?.feePercent ?? 0;
   const [title, setTitle] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const dialog = useRef<HTMLDivElement>(null);
@@ -433,7 +436,7 @@ function CreateDialog({ onClose, onCreated, preset }: { onClose: () => void; onC
     mutationFn: () => api('/api/admin/code-tables', {
       body: {
         title: title.trim() || undefined, mode, players: Math.min(players, m?.maxPlayers ?? players), entry,
-        allow: who === 'list' ? allow : [], autoStart: auto, jokerMode: joker, games,
+        allow: who === 'list' ? allow : [], autoStart: auto, jokerMode: joker, games, feePercent: entry ? fee : 0,
         ...(exp === -1 ? { expiresAt: at ? new Date(at).toISOString() : undefined } : { expiresInMinutes: exp }),
       },
     }),
@@ -471,6 +474,24 @@ function CreateDialog({ onClose, onCreated, preset }: { onClose: () => void; onC
             <div className="flex flex-col gap-1.5"><Label>Entry</Label>
               <Chips label="Entry" value={entry} onChange={setEntry} options={[{ value: 0, label: 'Free' }, ...(m?.entries ?? []).map((e: number) => ({ value: e, label: `${fmt(e)} chips` }))]} />
             </div>
+            {entry > 0 && (() => {
+              const seats = Math.min(players, m?.maxPlayers ?? players), pot = entry * (seats - 1), kept = Math.round((pot * fee) / 100);
+              return (
+                <div className="flex flex-col gap-1.5">
+                  <Label>Game fee (platform keeps)</Label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Chips label="Game fee" value={fee} onChange={setFee} options={[0, 5, 10, 15, 20, 25, 30].map((v) => ({ value: v, label: v ? `${v}%` : 'No fee' }))} />
+                    <label className="flex items-center gap-1.5 text-xs text-mute">Other
+                      <input type="number" min={0} max={50} value={fee} aria-label="Game fee percent"
+                        onChange={(e) => setFee(Math.max(0, Math.min(50, Math.round(Number(e.target.value) || 0))))} className={cx(inputCls, '!h-9 !w-[72px] text-center')} />%
+                    </label>
+                  </div>
+                  <span className="text-xs text-mute">
+                    {seats} players × {fmt(entry)}: losers pay {fmt(pot)} → winner gets <b className="text-text">{fmt(pot - kept)}</b>, platform keeps <b className="text-gold2">{fmt(kept)}</b>.
+                  </span>
+                </div>
+              );
+            })()}
             <Field label="Games (best of)" id="ct-games" hint="The same players play this many games in a row. Whoever wins the most games wins the table.">
               <select id="ct-games" value={games} onChange={(e) => setGames(Number(e.target.value))} className={inputCls}>
                 <option value={1}>1 game</option>

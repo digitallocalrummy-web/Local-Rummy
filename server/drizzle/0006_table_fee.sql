@@ -1,0 +1,1 @@
+ALTER TABLE "code_tables" ADD COLUMN "fee_percent" integer;

@@ -43,6 +43,13 @@
       "when": 1796388390443,
       "tag": "0005_fee",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796623310648,
+      "tag": "0006_table_fee",
+      "breakpoints": true
     }
   ]
 }

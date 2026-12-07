@@ -114,6 +114,8 @@ export class Table {
   result: TableResult | null = null;
   /** Best of N: how many games this table plays, which one is on, and the running score. */
   matchOf = 1;
+  /** Platform fee for this table (set by the admin when creating it); otherwise the Game Setup default. */
+  feePercent: number | null = null;
   matchDeal = 1;
   matchWins: number[] = [];
   matchPoints: number[] = [];
@@ -549,7 +551,7 @@ export class Table {
     const winnerSeat = seats.find((r) => r.won);
     const pot = seats.reduce((sum, r) => sum + (r.won ? 0 : -r.chips), 0);
     // the platform keeps its fee from the losers' chips; the winner gets the rest
-    const feePercent = this.cfg.feePercent ?? 0;
+    const feePercent = this.feePercent ?? this.cfg.feePercent ?? 0;
     const fee = winnerSeat && pot > 0 ? Math.min(pot, Math.round((pot * feePercent) / 100)) : 0;
     if (winnerSeat) winnerSeat.chips = pot - fee;
     this.result = {
