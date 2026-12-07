@@ -19,6 +19,8 @@ export interface PublicConfig {
   modes: Record<ModeId, ModeConfig>;
   turnSeconds: number; quickChat: boolean; maintenance: boolean; minAppVersion: string; friendsTables?: boolean;
   bonus: { day1: number; multipliers: number[] };
+  /** Free refill amount for players out of chips; 0 = off (chips only come from the admin). */
+  refill?: number;
 }
 export interface Me {
   id: string; code: string; name: string; color: string; chips: number; level: number;

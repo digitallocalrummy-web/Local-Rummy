@@ -39,7 +39,9 @@ export default function Lobby() {
   const { tap } = useSettings();
   const [tab, setTab] = useState(0);
   const [bonusOpen, setBonusOpen] = useState(false);
-  const { me: player, claimBonus, refill, invites } = useSession();
+  const { me: player, claimBonus, refill, invites, config } = useSession();
+  // the admin can turn free chips off (daily bonus and refill at 0): then chips only come from the admin
+  const bonusOn = (config?.bonus.day1 ?? 1) > 0, refillOn = (config?.refill ?? 1) > 0;
   const [bonusMsg, setBonusMsg] = useState<string | null>(null);
   const me = {
     id: player?.id ?? 'me', name: player?.name ?? 'Player', initials: initialsOf(player?.name ?? 'Player'),
@@ -129,12 +131,16 @@ export default function Lobby() {
                 }}
               />
             </>
-          ) : (
+          ) : bonusOn ? (
             <Text style={{ fontFamily: fonts.ui, fontSize: 13 * s, color: colors.text, textAlign: 'center' }}>
               You collected today’s bonus. Come back tomorrow for day {((player?.bonus.day ?? 0) % 7) + 1} of your streak.
             </Text>
+          ) : (
+            <Text style={{ fontFamily: fonts.ui, fontSize: 13 * s, color: colors.text, textAlign: 'center' }}>
+              Chips are added by the organiser. Ask them to add chips to your account, then you can join tables.
+            </Text>
           )}
-          {chips < 50 && (
+          {chips < 50 && refillOn && (
             <GameButton s={s} variant="outline" label="GET A FREE REFILL" width={220} onPress={async () => {
               try { const r = await refill(); tap('success'); setBonusMsg(`+${formatChips(r.amount)} chips added.`); } catch (e) { setBonusMsg((e as Error).message); }
             }} />

@@ -105,6 +105,7 @@ export function publicConfig(c = current) {
     friendsTables: c.friendsTables,
     maintenance: c.maintenance,
     minAppVersion: c.minAppVersion,
+    refill: c.refill,
     bonus: c.bonus,
     updatedAt: meta.updatedAt.toISOString(),
   };

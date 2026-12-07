@@ -18,9 +18,10 @@ export function bonusState(p: { lastBonusAt: Date | null; bonusStreak: number },
   const today = istDay(now);
   const yesterday = istDay(new Date(now.getTime() - 86_400_000));
   const last = p.lastBonusAt ? istDay(p.lastBonusAt) : null;
-  const available = last !== today;
   const nextStreak = last === yesterday ? (p.bonusStreak % 7) + 1 : last === today ? p.bonusStreak : 1;
   const amount = Math.round(cfg.day1 * (cfg.multipliers[nextStreak - 1] ?? 1));
+  // no daily bonus when the admin set it to 0 (chips only come from the admin)
+  const available = last !== today && amount > 0;
   return { available, day: nextStreak, amount };
 }
 

@@ -19,7 +19,7 @@ const GOLD3 = '#C9A24A';
 // ---------------------------------------------------------------- play with code
 
 export function CodePane({ z }: { z: Z }) {
-  const { joinPrivate, joinInvite, invites } = useSession();
+  const { joinPrivate, joinInvite, invites, config } = useSession();
   const { tap } = useSettings();
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -104,7 +104,7 @@ export function CodePane({ z }: { z: Z }) {
       </View>
       <AnimatedModal visible={!!lowBalance} title="NOT ENOUGH CHIPS" onClose={() => setLowBalance(null)} width={420}>
         <Text accessibilityLiveRegion="assertive" style={{ fontFamily: fonts.uiBold, fontSize: z(14), lineHeight: z(20), color: '#fff', marginBottom: z(6) }}>{"You don't have the minimum balance."}</Text>
-        <Text style={{ fontFamily: fonts.ui, fontSize: z(12), lineHeight: z(18), color: colors.text, marginBottom: z(14) }}>{lowBalance?.replace(/^You don't have the minimum balance\.\s*/, '')} Collect your daily bonus or ask the organiser for chips, then try again.</Text>
+        <Text style={{ fontFamily: fonts.ui, fontSize: z(12), lineHeight: z(18), color: colors.text, marginBottom: z(14) }}>{lowBalance?.replace(/^You don't have the minimum balance\.\s*/, '')} {(config?.bonus.day1 ?? 1) > 0 ? 'Collect your daily bonus or ask the organiser for chips, then try again.' : 'Ask the organiser to add chips to your account, then try again.'}</Text>
         <Pill z={z} label="OK" onPress={() => setLowBalance(null)} />
       </AnimatedModal>
     </>
