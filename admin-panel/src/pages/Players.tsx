@@ -61,8 +61,8 @@ export default function Players() {
           <div className="hidden md:block">
           <Table head={['Player', 'Player ID', 'Level', 'Chips', 'Games', 'Win rate', 'Last active', 'Status']} empty={!rows.length && <Empty>{list.isLoading ? 'Loading…' : 'No players match.'}</Empty>}>
             {rows.map((u) => (
-              <tr key={u.id} className={cx(u.id === selected && '[&_td]:bg-gold/7')}>
-                <td><button onClick={() => open(u.id)} aria-label={`Open ${u.name}`} className="flex cursor-pointer items-center gap-2.5 border-0 bg-transparent p-0 text-left text-[13px] font-bold text-text hover:text-gold2"><Avatar name={u.name} color={u.color} emoji={u.avatar} photo={u.photoUrl} />{u.name}</button></td>
+              <tr key={u.id} onClick={() => open(u.id)} title={`Open ${u.name}`} className={cx('cursor-pointer hover:[&_td]:bg-raised', u.id === selected && '[&_td]:bg-gold/7')}>
+                <td><button onClick={(e) => { e.stopPropagation(); open(u.id); }} aria-label={`Open ${u.name}`} className="flex cursor-pointer items-center gap-2.5 border-0 bg-transparent p-0 text-left text-[13px] font-bold text-text hover:text-gold2"><Avatar name={u.name} color={u.color} emoji={u.avatar} photo={u.photoUrl} />{u.name}</button></td>
                 <td className="text-mute">{u.code}</td><td>{u.level}</td><td className="font-bold text-gold2">{fmt(u.chips)}</td><td>{u.gamesPlayed}</td><td>{u.winRate}%</td><td className="text-mute">{ago(u.lastActiveAt)}</td>
                 <td>{u.status === 'blocked' ? <Pill tone="bad">Blocked</Pill> : u.isNew ? <Pill tone="info">New</Pill> : <Pill tone="ok">Active</Pill>}</td>
               </tr>
