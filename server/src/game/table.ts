@@ -9,7 +9,8 @@ import {
 } from '@local-rummy/rummy';
 import type { GameConfig, ModeId } from '../config';
 
-export type SeatStatus = 'playing' | 'dropped' | 'invalid' | 'left';
+/** 'out': knocked out of a Pool 101 match (101 points or more); 'left': left the table or the match. */
+export type SeatStatus = 'playing' | 'dropped' | 'invalid' | 'left' | 'out';
 
 export interface Seat {
   idx: number;
@@ -53,12 +54,16 @@ export interface SeatResult {
 export interface TableResult {
   winnerIdx: number | null; reason: string; seats: SeatResult[]; wild: Card | null;
   /** Best-of-N match: games played and games won per seat (points are then match totals). */
-  match?: { of: number; played: number; wins: number[] };
+  /** kind: 'best' (best of N), 'pool' (Pool 101, of = 0) or 'deals'. points: totals (Pool: towards 101); chips: Deals match chips. */
+  match?: { kind: 'best' | 'pool' | 'deals'; of: number; played: number; wins: number[]; points: number[]; limit?: number; out?: boolean[]; chips?: number[] };
   /** What the losers paid in total, and the platform fee kept from it (the winner gets pot - fee). */
   pot?: number; fee?: number; feePercent?: number;
 }
+/** Pool 101: a player with this many points or more is out. */
+export const POOL_LIMIT = 101;
+
 /** Short summary of one game inside a match, shown between games. */
-export interface DealSummary { deal: number; winnerIdx: number | null; winnerName: string | null; points: { idx: number; points: number }[] }
+export interface DealSummary { deal: number; winnerIdx: number | null; winnerName: string | null; points: { idx: number; points: number }[]; /** Pool 101: seats knocked out by this deal. */ knocked?: number[] }
 
 export type TableEvent =
   | { type: 'dealt'; order: number[]; perSeat: number }
@@ -114,6 +119,8 @@ export class Table {
   result: TableResult | null = null;
   /** Best of N: how many games this table plays, which one is on, and the running score. */
   matchOf = 1;
+  /** Deals rummy: the chips each player has in the match (they start equal; losers pay their points to the deal winner). */
+  matchChips: number[] = [];
   /** Platform fee for this table (set by the admin when creating it); otherwise the Game Setup default. */
   feePercent: number | null = null;
   matchDeal = 1;
@@ -152,6 +159,14 @@ export class Table {
   get active() { return this.seats.filter((s) => s.status === 'playing'); }
   get isFull() { return this.seats.length >= this.size; }
   get solo() { return this.size === 1; }
+  /** Pool 101: deals go on until one player is left under 101 points. */
+  get pool() { return this.mode === 'pool' && !this.solo; }
+  /** Deals rummy: a fixed number of deals (matchOf, at least 2); the most chips at the end wins. */
+  get deals() { return this.mode === 'deals' && !this.solo; }
+  /** Several deals with the same players: best of N, Pool 101 or Deals. */
+  get isMatch() { return this.pool || this.deals || this.matchOf > 1; }
+  /** Out of the match for good (left, or knocked out in Pool 101). */
+  private gone(s: Seat) { return s.status === 'left' || s.status === 'out'; }
 
   seatOf(playerId: string) { return this.seats.find((s) => s.playerId === playerId && s.kind === 'human'); }
 
@@ -204,6 +219,8 @@ export class Table {
   turnOrder: number[] = [];
 
   private start() {
+    if (this.deals && this.matchOf < 2) this.matchOf = 2;
+    if (this.deals && !this.matchChips.length) this.matchChips = this.seats.map(() => 80 * this.seats.length);
     this.phase = 'playing';
     this.startedAt = Date.now();
     // toss: a fresh deck, one card each (no printed jokers); A is high, ties go ♠ > ♥ > ♦ > ♣
@@ -221,7 +238,7 @@ export class Table {
   private deal() {
     if (this.phase !== 'playing') return;
     this.deck = shuffle(buildShoe(decksFor(this.size), this.cfg.printedJokers), cryptoRng);
-    for (let r = 0; r < 13; r++) for (const s of this.seats) s.hand.push(this.deck.pop()!);
+    for (let r = 0; r < 13; r++) for (const s of this.seats) if (s.status === 'playing') s.hand.push(this.deck.pop()!);
     this.seats.forEach((s) => { s.hand = sortHand(s.hand); });
     // the card under the deck decides the wild rank; a printed joker means aces are wild
     // it stays face up at the bottom of the deck (index 0 is drawn last)
@@ -229,7 +246,7 @@ export class Table {
     this.wildRank = this.wild.rank === 'JK' ? 'A' : this.wild.rank;
     const first = this.drawFromDeck();
     this.pile.push({ card: first, by: -1 });
-    const order = this.seats.map((s) => s.idx);
+    const order = this.seats.filter((s) => s.status === 'playing').map((s) => s.idx);
     this.hooks.onEvent(this, { type: 'dealt', order, perSeat: 13 });
     // closed joker: nobody is shown the card now; each player sees it in their own view once unlocked
     this.hooks.onEvent(this, { type: 'wild', card: this.jokerMode === 'closed' ? null : this.wild });
@@ -238,7 +255,8 @@ export class Table {
     const total = 13 * this.size;
     const gap = Math.max(16, Math.min(80, Math.round(2200 / total)));
     const dealMs = 2500 + total * gap; // matches the riffle + deal animation in the app
-    this.later(dealMs, () => this.beginTurn(this.turnOrder[0] ?? randomInt(0, this.size)));
+    const opener = this.turnOrder.find((i) => this.seats[i]?.status === 'playing');
+    this.later(dealMs, () => this.beginTurn(opener ?? randomInt(0, this.size)));
   }
 
   private drawFromDeck(): Card {
@@ -424,12 +442,12 @@ export class Table {
    */
   removePlayer(playerId: string) {
     const s = this.seatOf(playerId);
-    if (!s || s.status === 'left' || this.phase !== 'playing') return;
+    if (!s || this.gone(s) || this.phase !== 'playing') return;
     if (this.solo) { this.finish(null, 'left'); return; }
     if (!this.between && s.status === 'playing') this.drop(s.idx);
     s.status = 'left';
     if (this.phase === 'playing' && this.between) {
-      const stillIn = this.seats.filter((x) => x.status !== 'left');
+      const stillIn = this.seats.filter((x) => !this.gone(x));
       if (stillIn.length < 2) {
         this.closing = true;
         this.between = false;
@@ -507,15 +525,23 @@ export class Table {
       return { s, won, points, groups, melds };
     });
 
-    // best of N: keep score and play the next game, unless this was the last one
-    const match = this.matchOf > 1 && reason !== 'cancelled';
+    // several deals (best of N, Pool 101, Deals): keep score and play the next deal, unless the match is over
+    const match = this.isMatch && reason !== 'cancelled';
     if (match && !this.closing) {
+      const dealWinnerGain = game.reduce((sum, g) => sum + (g.won ? 0 : g.points), 0);
       for (const g of game) {
+        if (this.gone(g.s)) continue;
         this.matchPoints[g.s.idx] = (this.matchPoints[g.s.idx] ?? 0) + g.points;
         this.matchWins[g.s.idx] = (this.matchWins[g.s.idx] ?? 0) + (g.won ? 1 : 0);
+        // Deals: losers pay their points in match chips to the deal winner
+        if (this.deals) this.matchChips[g.s.idx] = (this.matchChips[g.s.idx] ?? 0) + (g.won ? dealWinnerGain : -g.points);
       }
-      const stillIn = this.seats.filter((x) => x.status !== 'left').length;
-      if (this.matchDeal < this.matchOf && stillIn >= 2) {
+      // Pool 101: 101 points or more and you are out
+      const knocked: number[] = [];
+      if (this.pool) for (const x of this.seats) if (!this.gone(x) && (this.matchPoints[x.idx] ?? 0) >= POOL_LIMIT) { x.status = 'out'; knocked.push(x.idx); }
+      const stillIn = this.seats.filter((x) => !this.gone(x)).length;
+      const more = this.pool ? stillIn >= 2 : this.matchDeal < this.matchOf && stillIn >= 2;
+      if (more) {
         this.between = true;
         this.turn = -1;
         this.deadline = null;
@@ -523,6 +549,7 @@ export class Table {
         this.lastDeal = {
           deal: this.matchDeal, winnerIdx, winnerName: winnerIdx != null ? this.seats[winnerIdx]?.name ?? null : null,
           points: game.map((g) => ({ idx: g.s.idx, points: g.points })),
+          ...(knocked.length ? { knocked } : {}),
         };
         this.hooks.onEvent(this, { type: 'dealOver', summary: this.lastDeal });
         this.hooks.onChange(this);
@@ -532,11 +559,15 @@ export class Table {
     }
 
     this.phase = 'ended';
-    // the match winner: most games won, then fewest total points, then the last game's winner
+    // the match winner: Pool 101 = the last player left; Deals = most chips; best of N = most games won;
+    // ties go to fewer points, then to the last deal's winner
     let finalWinner = winnerIdx;
     if (match) {
-      const ranked = this.seats.filter((x) => x.status !== 'left').map((x) => x.idx)
-        .sort((p, q) => (this.matchWins[q] ?? 0) - (this.matchWins[p] ?? 0) || (this.matchPoints[p] ?? 0) - (this.matchPoints[q] ?? 0) || Number(q === winnerIdx) - Number(p === winnerIdx));
+      const lastWin = (p: number, q: number) => Number(q === winnerIdx) - Number(p === winnerIdx);
+      const left = this.seats.filter((x) => !this.gone(x)).map((x) => x.idx);
+      const ranked = this.pool ? left.sort((p, q) => (this.matchPoints[p] ?? 0) - (this.matchPoints[q] ?? 0) || lastWin(p, q))
+        : this.deals ? left.sort((p, q) => (this.matchChips[q] ?? 0) - (this.matchChips[p] ?? 0) || (this.matchWins[q] ?? 0) - (this.matchWins[p] ?? 0) || lastWin(p, q))
+        : left.sort((p, q) => (this.matchWins[q] ?? 0) - (this.matchWins[p] ?? 0) || (this.matchPoints[p] ?? 0) - (this.matchPoints[q] ?? 0) || lastWin(p, q));
       finalWinner = ranked[0] ?? winnerIdx;
     }
     const seats: SeatResult[] = game.map(({ s, groups, melds, points: gamePoints }) => {
@@ -544,7 +575,7 @@ export class Table {
       const points = match ? (won ? 0 : this.matchPoints[s.idx] ?? 0) : gamePoints;
       // losers pay the winner: their whole entry ('pot'), or a share by points ('points')
       const pay = !this.entry || reason === 'cancelled' || won ? 0
-        : (this.cfg.payout ?? 'pot') === 'pot' ? this.entry
+        : (this.cfg.payout ?? 'pot') === 'pot' || this.pool || this.deals ? this.entry
         : Math.min(this.entry, Math.round((points * this.entry) / (80 * (match ? this.matchDeal : 1))));
       return { idx: s.idx, name: s.name, code: s.code, color: s.color, avatar: s.avatar ?? null, photo: s.photo ?? null, kind: s.kind, playerId: s.playerId, points, chips: -pay, won, status: s.status, melds, groups };
     });
@@ -557,7 +588,7 @@ export class Table {
     this.result = {
       winnerIdx: finalWinner, reason, seats, wild: this.wild,
       ...(pot > 0 && winnerSeat ? { pot, fee, feePercent } : {}),
-      ...(this.matchOf > 1 ? { match: { of: this.matchOf, played: this.matchDeal, wins: this.seats.map((x) => this.matchWins[x.idx] ?? 0) } } : {}),
+      ...(this.isMatch ? { match: this.matchSummary() } : {}),
     };
     this.hooks.onEvent(this, { type: 'ended', result: this.result });
     this.hooks.onChange(this);
@@ -570,13 +601,25 @@ export class Table {
     for (const s of this.seats) {
       s.hand = []; s.drawn = false; s.moves = 0; s.missed = 0;
       s.dropPoints = undefined; s.lastThrown = undefined; s.sawJoker = false; s.openPicks = []; s.turnsTaken = 0;
-      if (s.status !== 'left') s.status = 'playing';
+      if (!this.gone(s)) s.status = 'playing';
     }
     this.pile = []; this.deck = [];
     this.wild = null; this.wildRank = null;
     this.between = false;
     this.matchDeal++;
     this.start();
+  }
+
+  /** The match so far, for views and results: kind, deals, wins, points (Pool: towards 101), chips (Deals). */
+  private matchSummary() {
+    const kind = this.pool ? 'pool' as const : this.deals ? 'deals' as const : 'best' as const;
+    return {
+      kind, of: this.pool ? 0 : this.matchOf, played: this.matchDeal,
+      wins: this.seats.map((x) => this.matchWins[x.idx] ?? 0),
+      points: this.seats.map((x) => this.matchPoints[x.idx] ?? 0),
+      ...(this.pool ? { limit: POOL_LIMIT, out: this.seats.map((x) => x.status === 'out') } : {}),
+      ...(this.deals ? { chips: this.seats.map((x) => this.matchChips[x.idx] ?? 0) } : {}),
+    };
   }
 
   /** Admin action: stop the deal and give every human their entry back. */
@@ -605,7 +648,7 @@ export class Table {
       /** The toss before the deal (one card each) and the playing order it gave. */
       toss: this.toss,
       /** Best of N: game number, games won and points so far, and the last game while waiting for the next. */
-      match: this.matchOf > 1 ? { deal: this.matchDeal, of: this.matchOf, wins: this.seats.map((x) => this.matchWins[x.idx] ?? 0), points: this.seats.map((x) => this.matchPoints[x.idx] ?? 0), between: this.between, last: this.between ? this.lastDeal : null } : null,
+      match: this.isMatch ? { ...this.matchSummary(), deal: this.matchDeal, between: this.between, last: this.between ? this.lastDeal : null } : null,
       turnOrder: this.turnOrder,
       autoStart: !this.holdStart,
       invitees: this.invitees.map((i) => ({ name: i.name, avatar: i.avatar, photo: i.photo, joined: !!this.seatOf(i.playerId), declined: !!i.declined })),
@@ -647,7 +690,7 @@ export class Table {
       turnCount: this.turnCount, deckCount: this.deck.length, open: this.pile[this.pile.length - 1]?.card ?? null,
       wild: this.wild, turn: this.turn,
       codeTableId: this.codeTableId,
-      match: this.matchOf > 1 ? { deal: this.matchDeal, of: this.matchOf, between: this.between, wins: this.seats.map((x) => this.matchWins[x.idx] ?? 0), points: this.seats.map((x) => this.matchPoints[x.idx] ?? 0) } : null,
+      match: this.isMatch ? { ...this.matchSummary(), deal: this.matchDeal, between: this.between } : null,
       seats: this.seats.map((s) => ({ idx: s.idx, name: s.name, code: s.code, color: s.color, avatar: s.avatar ?? null, photo: s.photo ?? null, isBot: s.kind === 'bot', playerId: s.playerId ?? null, joinedAt: s.joinedAt ?? null, cards: s.hand.length, status: s.status, connected: s.connected, points: s.status === 'playing' ? arrange(s.hand.slice(0, 13), this.wildRank, 4000).points : s.dropPoints ?? null })),
     };
   }

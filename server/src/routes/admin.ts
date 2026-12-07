@@ -274,8 +274,8 @@ export async function adminRoutes(app: FastifyInstance) {
         allow: z.array(z.string().trim().toUpperCase()).max(10).default([]),
         autoStart: z.boolean().default(false),
         jokerMode: z.enum(['open', 'closed']).default('open'),
-        /** Games in the match: 1 = a single game, 2–4 = best of N. */
-        games: z.number().int().min(1).max(4).default(1),
+        /** Games in the match: 1 = a single game, 2–4 = best of N; Deals rummy: the number of deals (2–6). Pool 101 ignores it. */
+        games: z.number().int().min(1).max(6).default(1),
         /** Platform fee for this table (% of what the losers pay); left out = the Game Setup default. */
         feePercent: z.number().int().min(0).max(50).optional(),
         expiresInMinutes: z.number().int().min(5).max(7 * 24 * 60).optional(),
@@ -293,6 +293,8 @@ export async function adminRoutes(app: FastifyInstance) {
       const b = body.data;
       const m = getConfig().modes[b.mode];
       if (!m) return fail('Unknown game.');
+      if (b.mode === 'deals' && b.games < 2) return fail('Deals rummy needs at least 2 deals.');
+      if (b.mode === 'points' && b.games > 4) return fail('Best of goes up to 4 games.');
       if (b.players > m.maxPlayers) return fail(`This game allows up to ${m.maxPlayers} players.`);
       if (b.entry !== 0 && !m.entries.includes(b.entry)) return fail('Pick one of the entry amounts in Game setup, or free.');
       // allow list: player IDs like LR-12345, checked against real players
@@ -380,8 +382,11 @@ export async function adminRoutes(app: FastifyInstance) {
 
     r.post('/api/admin/code-tables/:id/games', canEdit, async (req, reply) => {
       const id = Number((req.params as { id: string }).id);
-      const b = z.object({ games: z.number().int().min(1).max(4) }).safeParse(req.body);
-      if (!b.success) return reply.code(400).send({ error: 'Choose 1 to 4 games.' });
+      const b = z.object({ games: z.number().int().min(1).max(6) }).safeParse(req.body);
+      if (!b.success) return reply.code(400).send({ error: 'Choose how many games.' });
+      const cur = await db.query.codeTables.findFirst({ where: eq(schema.codeTables.id, id), columns: { mode: true } });
+      if (cur?.mode === 'deals' && b.data.games < 2) return reply.code(400).send({ error: 'Deals rummy needs at least 2 deals.' });
+      if (cur?.mode === 'points' && b.data.games > 4) return reply.code(400).send({ error: 'Best of goes up to 4 games.' });
       const [row] = await db.update(schema.codeTables).set({ games: b.data.games }).where(and(eq(schema.codeTables.id, id), eq(schema.codeTables.status, 'open'))).returning();
       if (!row) return reply.code(400).send({ error: 'Games can only be changed before the table starts.' });
       const t = codeTableLive(id);

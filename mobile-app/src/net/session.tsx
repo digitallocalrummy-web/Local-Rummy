@@ -47,14 +47,14 @@ export interface Banner { id: number; title: string; subtitle: string; color: st
 
 export interface SeatView {
   idx: number; name: string; code: string; color: string; avatar?: string | null; photo?: string | null; isBot: boolean; cards: number;
-  status: 'playing' | 'dropped' | 'invalid' | 'left'; lastThrown: Card | null; connected: boolean;
+  status: 'playing' | 'dropped' | 'invalid' | 'left' | 'out'; lastThrown: Card | null; connected: boolean;
   /** While disconnected: until when their seat is held (ms). */
   reconnectUntil?: number | null;
 }
 export interface SeatResult { idx: number; name: string; code: string; color: string; avatar?: string | null; photo?: string | null; kind: 'human' | 'bot'; points: number; chips: number; won: boolean; status: string; melds?: Card[][];
   /** The player's whole hand at the end, grouped: melds, then leftover cards (type 'none'). */
   groups?: { type: 'pure' | 'impure' | 'set' | 'none'; cards: Card[] }[] }
-export interface TableResult { winnerIdx: number | null; reason: string; seats: SeatResult[]; wild?: Card | null; match?: { of: number; played: number; wins: number[] };
+export interface TableResult { winnerIdx: number | null; reason: string; seats: SeatResult[]; wild?: Card | null; match?: { kind?: 'best' | 'pool' | 'deals'; of: number; played: number; wins: number[]; points?: number[]; limit?: number; out?: boolean[]; chips?: number[] };
   /** What the losers paid in total and the platform fee kept from it (the winner gets pot - fee). */
   pot?: number; fee?: number; feePercent?: number }
 export interface TableView {
@@ -67,7 +67,8 @@ export interface TableView {
   /** Toss before the deal: one card each; turnOrder = seats from highest card to lowest. */
   toss?: { idx: number; card: Card }[] | null; turnOrder?: number[];
   /** Best of N: game number, games won / total points per seat, and the last game while the next one starts. */
-  match?: { deal: number; of: number; wins: number[]; points: number[]; between: boolean; last: { deal: number; winnerIdx: number | null; winnerName: string | null } | null } | null;
+  /** Several deals: kind 'best' (best of N), 'pool' (Pool 101: points towards 101, of = 0) or 'deals' (fixed deals, match chips). */
+  match?: { kind?: 'best' | 'pool' | 'deals'; deal: number; of: number; wins: number[]; points: number[]; limit?: number; out?: boolean[]; chips?: number[]; between: boolean; last: { deal: number; winnerIdx: number | null; winnerName: string | null; knocked?: number[] } | null } | null;
   hand: Card[]; canDraw: boolean; canDiscard: boolean; seats: SeatView[];
   open: { card: Card; by: number } | null; recent: { card: Card; by: number }[]; deckCount: number;
   wild: Card | null; wildRank: string | null;

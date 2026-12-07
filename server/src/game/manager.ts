@@ -449,7 +449,8 @@ export function openCodeTable(row: CodeRow, notify = false): Table {
   codeRows.set(row.id, row);
   t.holdStart = !row.autoStart;
   t.jokerMode = row.jokerMode === 'closed' ? 'closed' : 'open';
-  t.matchOf = Math.min(4, Math.max(1, row.games ?? 1));
+  // Points: best of N (1–4); Deals: the number of deals (2–6); Pool 101 plays until one player is left
+  t.matchOf = row.mode === 'pool' ? 1 : row.mode === 'deals' ? Math.min(6, Math.max(2, row.games ?? 2)) : Math.min(4, Math.max(1, row.games ?? 1));
   if (row.feePercent != null) t.feePercent = row.feePercent;
   tables.set(t.id, t);
   db.update(schema.codeTables).set({ tableCode: t.id }).where(eq(schema.codeTables.id, row.id)).catch(() => {});

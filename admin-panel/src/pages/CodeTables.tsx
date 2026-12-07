@@ -27,6 +27,15 @@ export function startLabel(d: string | null) {
   if (day(t) === day(new Date(now.getTime() + 86_400_000))) return `Tomorrow ${time}`;
   return `${t.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}, ${time}`;
 }
+/** What "games" means for each format: Points = best of N, Deals = number of deals, Pool 101 = until one player is left. */
+export function formatLine(mode: string, games: number | null | undefined) {
+  const g = games ?? 1;
+  return mode === 'pool' ? 'out at 101 points' : mode === 'deals' ? `${Math.max(2, g)} deals` : g > 1 ? `best of ${g}` : '';
+}
+const GAME_CHOICES: Record<string, [number, string][]> = {
+  points: [[1, '1 game'], [2, 'Best of 2 games'], [3, 'Best of 3 games'], [4, 'Best of 4 games']],
+  deals: [[2, '2 deals'], [3, '3 deals'], [4, '4 deals'], [6, '6 deals']],
+};
 const when = (d: string | null) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—');
 function left(d: string) {
   const s = Math.round((new Date(d).getTime() - Date.now()) / 1000);
@@ -99,7 +108,7 @@ export default function CodeTables() {
                     <button onClick={() => pick(x.id)} aria-label={`Open code table ${x.displayCode}`} className="cursor-pointer border-0 bg-transparent p-0 text-left font-mono text-[13px] font-extrabold tracking-wider text-gold2 underline decoration-line2 underline-offset-[3px]">{x.displayCode}</button>
                     {x.title && <span className="block max-w-[180px] truncate text-[11px] text-mute">{x.title}</span>}
                   </td>
-                  <td>{MODE_NAMES[x.mode]}<span className="block text-[11px] text-mute">{x.jokerMode === 'closed' ? 'Closed Joker' : 'Open Joker'}{(x.games ?? 1) > 1 ? ` · best of ${x.games}` : ''}{x.entry && x.feePercent ? ` · fee ${x.feePercent}%` : ''}</span></td>
+                  <td>{MODE_NAMES[x.mode]}<span className="block text-[11px] text-mute">{x.jokerMode === 'closed' ? 'Closed Joker' : 'Open Joker'}{formatLine(x.mode, x.games) ? ` · ${formatLine(x.mode, x.games)}` : ''}{x.entry && x.feePercent ? ` · fee ${x.feePercent}%` : ''}</span></td>
                   <td>{x.status === 'open' ? `${x.seated} / ${x.players} joined` : x.players}</td>
                   <td className="font-bold text-gold2">{x.entry ? fmt(x.entry) : 'Free'}</td>
                   <td className="text-mute">{x.allow.length ? `${x.allow.length} invited` : 'Anyone with code'}</td>
@@ -238,7 +247,7 @@ function Detail({ id, canEdit }: { id: number; canEdit: boolean }) {
   });
   const setGames = useMutation({
     mutationFn: (games: number) => api(`/api/admin/code-tables/${id}/games`, { body: { games } }),
-    onSuccess: (r: any) => { setMsg({ tone: 'ok', text: r.games > 1 ? `This table will play best of ${r.games} games.` : 'This table will play 1 game.' }); qc.invalidateQueries({ queryKey: ['code-table', id] }); qc.invalidateQueries({ queryKey: ['code-tables'] }); },
+    onSuccess: (r: any) => { setMsg({ tone: 'ok', text: d?.mode === 'deals' ? `This table will play ${r.games} deals.` : r.games > 1 ? `This table will play best of ${r.games} games.` : 'This table will play 1 game.' }); qc.invalidateQueries({ queryKey: ['code-table', id] }); qc.invalidateQueries({ queryKey: ['code-tables'] }); },
     onError: (e: Error) => setMsg({ tone: 'bad', text: e.message }),
   });
   const notify = useMutation({
@@ -269,7 +278,7 @@ function Detail({ id, canEdit }: { id: number; canEdit: boolean }) {
         <div className="min-w-0 flex-1">
           <Label>Table code</Label>
           <b className="block font-mono text-[30px] leading-tight tracking-[0.14em] text-gold2">{d.displayCode}</b>
-          <span className="block text-xs text-mute">{d.title ? `${d.title} · ` : ''}{MODE_NAMES[d.mode]} · {d.jokerMode === 'closed' ? 'Closed Joker' : 'Open Joker'} · {(d.games ?? 1) > 1 ? `best of ${d.games} games · ` : ''} {d.players} players · {d.entry ? `entry ${fmt(d.entry)} chips · game fee ${d.feePercent ?? 0}%` : 'free'}</span>
+          <span className="block text-xs text-mute">{d.title ? `${d.title} · ` : ''}{MODE_NAMES[d.mode]} · {d.jokerMode === 'closed' ? 'Closed Joker' : 'Open Joker'} · {formatLine(d.mode, d.games) ? `${formatLine(d.mode, d.games)} · ` : ''}{d.players} players · {d.entry ? `entry ${fmt(d.entry)} chips · game fee ${d.feePercent ?? 0}%` : 'free'}</span>
         </div>
         <StatusPill s={d.status} />
       </div>
@@ -364,14 +373,11 @@ function Detail({ id, canEdit }: { id: number; canEdit: boolean }) {
               ))}
             </ul>
           ) : <p className="m-0 rounded-[10px] bg-raised px-3 py-4 text-center text-[13px] text-mute">Nobody has joined yet. Share the code: players open <b>Play with Friends → Join with code</b>.</p>}
-          {canEdit && (
+          {canEdit && d.mode !== 'pool' && (
             <div className="flex items-center gap-2">
-              <label htmlFor="dt-games" className="text-[11px] font-extrabold tracking-[1.4px] text-mute">GAMES</label>
-              <select id="dt-games" value={d.games ?? 1} onChange={(e) => setGames.mutate(Number(e.target.value))} className={cx(inputCls, '!h-9 max-w-[200px]')}>
-                <option value={1}>1 game</option>
-                <option value={2}>Best of 2 games</option>
-                <option value={3}>Best of 3 games</option>
-                <option value={4}>Best of 4 games</option>
+              <label htmlFor="dt-games" className="text-[11px] font-extrabold tracking-[1.4px] text-mute">{d.mode === 'deals' ? 'DEALS' : 'GAMES'}</label>
+              <select id="dt-games" value={d.mode === 'deals' ? Math.max(2, d.games ?? 2) : d.games ?? 1} onChange={(e) => setGames.mutate(Number(e.target.value))} className={cx(inputCls, '!h-9 max-w-[200px]')}>
+                {GAME_CHOICES[d.mode === 'deals' ? 'deals' : 'points'].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>
             </div>
           )}
@@ -395,16 +401,17 @@ function Detail({ id, canEdit }: { id: number; canEdit: boolean }) {
             ))}
           </div>
           {d.table.match && (
-            <p className="m-0 rounded-[10px] bg-raised px-3 py-2 text-[13px]"><b>Game {d.table.match.deal} of {d.table.match.of}</b>{d.table.match.between ? ' · next game starting…' : ''}</p>
+            <p className="m-0 rounded-[10px] bg-raised px-3 py-2 text-[13px]"><b>{d.table.match.kind === 'pool' ? `Pool 101 · deal ${d.table.match.deal}` : d.table.match.kind === 'deals' ? `Deal ${d.table.match.deal} of ${d.table.match.of}` : `Game ${d.table.match.deal} of ${d.table.match.of}`}</b>{d.table.match.between ? ' · next deal starting…' : ''}</p>
           )}
           <Label>Seats · live</Label>
           <div className="flex flex-col gap-1.5">
             {d.table.seats.map((s: any) => (
               <div key={s.idx} className="flex items-center gap-2.5 rounded-[10px] bg-raised px-2.5 py-2">
                 <Avatar name={s.name} color={s.color} emoji={s.avatar} photo={s.photo} />
-                <span className="min-w-0 flex-1 text-[13px]"><b>{s.name}</b>{s.isBot && <span className="text-mute"> · AI</span>}<span className="block text-[11px] text-mute">{s.cards} cards{s.points != null ? ` · ${s.points} pts in hand` : ''}{d.table.match ? ` · ${d.table.match.wins[s.idx] ?? 0} won · ${d.table.match.points[s.idx] ?? 0} pts total` : ''}</span></span>
+                <span className="min-w-0 flex-1 text-[13px]"><b>{s.name}</b>{s.isBot && <span className="text-mute"> · AI</span>}<span className="block text-[11px] text-mute">{s.cards} cards{s.points != null ? ` · ${s.points} pts in hand` : ''}{d.table.match ? ` · ${d.table.match.kind === 'pool' ? (d.table.match.out?.[s.idx] ? 'OUT' : `${d.table.match.points[s.idx] ?? 0}/101`) : d.table.match.kind === 'deals' ? `${fmt(d.table.match.chips?.[s.idx] ?? 0)} match chips` : `${d.table.match.wins[s.idx] ?? 0} won · ${d.table.match.points[s.idx] ?? 0} pts total`}` : ''}</span></span>
                 {d.table.turn === s.idx && <Pill tone="gold">Turn</Pill>}
                 {s.status === 'dropped' && <Pill>Dropped</Pill>}
+                {s.status === 'out' && <Pill tone="bad">Out (101)</Pill>}
                 {s.status === 'invalid' && <Pill tone="bad">Wrong show</Pill>}
                 {!s.connected && <Pill tone="warn">Disconnected</Pill>}
               </div>
@@ -504,7 +511,7 @@ export function CreateDialog({ onClose, onCreated, preset, schedule = false, edi
       method: edit ? 'PUT' : 'POST',
       body: {
         title: title.trim() || undefined, mode, players: Math.max(2, Math.min(players, maxSeats)), entry,
-        allow: who === 'list' ? allow : [], autoStart: auto, jokerMode: joker, games, feePercent: entry ? fee : 0,
+        allow: who === 'list' ? allow : [], autoStart: auto, jokerMode: joker, games: mode === 'pool' ? 1 : mode === 'deals' ? Math.max(2, games) : Math.min(4, games), feePercent: entry ? fee : 0,
         ...(exp === -1 ? { expiresAt: at ? new Date(at).toISOString() : undefined } : { expiresInMinutes: exp }),
         ...(later && startAt ? { startsAt: new Date(startAt).toISOString() } : {}),
       },
@@ -534,9 +541,9 @@ export function CreateDialog({ onClose, onCreated, preset, schedule = false, edi
               <input id="ct-name" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={60} className={inputCls} placeholder="Friday night table" />
             </Field>
             <div className="flex flex-col gap-1.5"><Label>Game</Label>
-              <Chips label="Game" value={mode} onChange={(v) => { setMode(v); setEntry(0); }} options={enabled.map((x) => ({ value: x, label: MODE_NAMES[x] }))} />
+              <Chips label="Game" value={mode} onChange={(v) => { setMode(v); setEntry(0); setGames(v === 'deals' ? 2 : 1); }} options={enabled.map((x) => ({ value: x, label: MODE_NAMES[x] }))} />
             </div>
-            {mode !== 'points' && <p className="-mt-2 mb-0 text-xs text-warn">Pool 101 and Deals currently finish after one deal, like Points.</p>}
+            <p className="-mt-2 mb-0 text-xs text-mute">{mode === 'pool' ? 'Pool 101: deals go on; each loser adds their points. 101 or more and you are out. The last player left wins.' : mode === 'deals' ? 'Deals: a fixed number of deals. Everyone starts with the same match chips, losers pay their points to the deal winner, most chips at the end wins.' : 'Points: one deal, the first valid declaration wins. Pick best of 2–4 for a longer match.'}</p>
             <Field label={`Players at the table (2–${maxSeats})`} id="ct-players">
               <select id="ct-players" value={Math.max(2, Math.min(players, maxSeats))} onChange={(e) => setPlayers(Number(e.target.value))} className={inputCls}>
                 {Array.from({ length: maxSeats - 1 }, (_, i) => i + 2).map((n) => <option key={n} value={n}>{n} players</option>)}
@@ -563,14 +570,14 @@ export function CreateDialog({ onClose, onCreated, preset, schedule = false, edi
                 </div>
               );
             })()}
-            <Field label="Games (best of)" id="ct-games" hint="The same players play this many games in a row. Whoever wins the most games wins the table.">
-              <select id="ct-games" value={games} onChange={(e) => setGames(Number(e.target.value))} className={inputCls}>
-                <option value={1}>1 game</option>
-                <option value={2}>Best of 2 games</option>
-                <option value={3}>Best of 3 games</option>
-                <option value={4}>Best of 4 games</option>
-              </select>
-            </Field>
+            {mode !== 'pool' && (
+              <Field label={mode === 'deals' ? 'Number of deals' : 'Games (best of)'} id="ct-games"
+                hint={mode === 'deals' ? 'The same players play this many deals. Most match chips after the last deal wins.' : 'The same players play this many games in a row. Whoever wins the most games wins the table.'}>
+                <select id="ct-games" value={mode === 'deals' ? Math.max(2, games) : Math.min(4, games)} onChange={(e) => setGames(Number(e.target.value))} className={inputCls}>
+                  {GAME_CHOICES[mode === 'deals' ? 'deals' : 'points'].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select>
+              </Field>
+            )}
             <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
               <legend className="mb-1.5 text-[11px] font-extrabold tracking-[1.4px] text-mute uppercase">Joker</legend>
               <div className="grid grid-cols-2 gap-2">

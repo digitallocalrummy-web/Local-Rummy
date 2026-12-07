@@ -462,8 +462,9 @@ export default function GameScreen() {
   else if (dealing && tl && elapsed < tl.jokerAt) status = table.size === 1 ? 'Dealing your 13 cards…' : `Dealing 13 cards to each of ${table.size} players…`;
   else if (dealing && tl && elapsed < tl.openLand + 600) status = `Wild joker is ${wildLabel}${table.wild && table.wild.rank !== 'JK' ? table.wild.suit : ''} · every ${wildLabel} is wild`;
   else if (table.phase === 'ended') status = 'Deal over';
+  else if (mySeat?.status === 'out') status = 'You reached 101 points and are out · watching';
+  else if (table.match?.between) status = table.match.kind === 'pool' || table.match.kind === 'deals' ? `Deal ${table.match.last?.deal ?? table.match.deal} over · next deal starting…` : `Game ${table.match.last?.deal ?? table.match.deal} over · next game starting…`;
   else if (out) status = 'You are out of this deal · watching';
-  else if (table.match?.between) status = `Game ${table.match.last?.deal ?? table.match.deal} over · next game starting…`;
   else if (table.turn < 0) status = table.toss && hand.length === 0 && !dealing ? 'Toss · highest card plays first' : 'Dealing cards…';
   else if (myTurn) status = table.canDraw ? 'Your turn · draw from the deck or open pile' : selected.length === 1 ? 'Tap Discard, or drag the card up onto the table' : 'Select one card to discard';
   else status = `${turnSeat?.name ?? 'Opponent'}’s turn · thinking…`;
@@ -482,6 +483,12 @@ export default function GameScreen() {
   const showOpen = !dealing || (!!tl && elapsed >= tl.openLand);
   const mode = MODE_LABEL[table.mode];
   const modeTitle = mode.charAt(0) + mode.slice(1).toLowerCase();
+  // several deals: Pool 101 (points towards 101), Deals (match chips) or best of N (games won)
+  const mk = table.match?.kind ?? (table.match ? 'best' : null);
+  const matchTitle = !table.match ? `${modeTitle} Rummy` : mk === 'pool' ? `Pool 101 · Deal ${table.match.deal}` : mk === 'deals' ? `Deals · Deal ${table.match.deal}/${table.match.of}` : `${modeTitle} · Game ${table.match.deal}/${table.match.of}`;
+  const scoreOf = (idx: number) => !table.match ? undefined
+    : mk === 'pool' ? (table.match.out?.[idx] ? 'OUT' : `${table.match.points[idx] ?? 0}/${table.match.limit ?? 101}`)
+    : mk === 'deals' ? `${formatChips(table.match.chips?.[idx] ?? 0)} chips` : undefined;
   const selIdx = selected.length === 1 ? layout.ids.indexOf(selected[0]) : -1;
   const selPos = selIdx >= 0 ? layout.pos[selIdx] : null;
   const makeGroup = () => {
@@ -499,7 +506,7 @@ export default function GameScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: C.room }}>
       <ClassicTable st={st} />
-      <TopBar st={st} id={table.privateCode ? (table.official ? `LR-${table.privateCode}` : table.privateCode) : `#${table.id.slice(-8).toUpperCase()}`} mode={table.match ? `${modeTitle} · Game ${table.match.deal}/${table.match.of}` : `${modeTitle} Rummy`} value={table.entry ? `Value: ${formatChips(table.entry)}` : 'Free table'} />
+      <TopBar st={st} id={table.privateCode ? (table.official ? `LR-${table.privateCode}` : table.privateCode) : `#${table.id.slice(-8).toUpperCase()}`} mode={matchTitle} value={table.entry ? `Value: ${formatChips(table.entry)}` : 'Free table'} />
       <RoundBtn st={st} x={74} y={26} label="Menu: leave or drop" onPress={() => setLeaveOpen(true)}><Icons.Menu size={z(18)} color="#fff" /></RoundBtn>
       <RoundBtn st={st} x={114} y={26} label="Table info" onPress={() => flash(`${mode} · ${info.replace('\n', ' · ')}${table.wild ? ` · wild ${wildLabel}` : ''}`, 3500)}><Icons.FileText size={z(17)} color="#fff" /></RoundBtn>
       <RoundBtn st={st} x={886} y={26} label="Refresh the table" onPress={() => { tap(); refresh(); }}><Icons.RefreshCw size={z(17)} color="#fff" /></RoundBtn>
@@ -510,7 +517,7 @@ export default function GameScreen() {
         const active = seat.idx === table.turn && table.phase === 'playing' && !dealing;
         const dealt = dealtTo(seat.idx);
         return (
-          <ClassicSeat key={seat.idx} st={st} at={at} seat={seat} cards={dealt ?? seat.cards} active={active}
+          <ClassicSeat key={seat.idx} st={st} at={at} seat={seat} cards={dealt ?? seat.cards} active={active} score={scoreOf(seat.idx)}
             status={!seat.connected || seat.status === 'invalid' ? seatStatus(seat, active) : ''} turnSeconds={active && table.deadline ? config?.turnSeconds ?? 30 : undefined} />
         );
       })}
@@ -534,7 +541,7 @@ export default function GameScreen() {
       </>)}
       {historyOpen ? <DiscardHistory st={st} recent={table.recent ?? []} seats={table.seats} onClose={() => setHistoryOpen(false)} /> : null}
 
-      <BottomBar st={st} modeName={modeTitle} value={table.entry ? formatChips(table.entry) : 'Free'} chips={formatChips(me?.chips ?? 0)}
+      <BottomBar st={st} modeName={mk === 'pool' || mk === 'deals' ? `You ${scoreOf(table.you)}` : modeTitle} value={table.entry ? formatChips(table.entry) : 'Free'} chips={formatChips(me?.chips ?? 0)}
         score={myPoints == null || dealing || hand.length < 13 ? '–' : String(myPoints)}
         me={{ name: meName, initials: meCode, color: me?.color ?? '#1F6B4A', avatar: me?.avatar ?? null, photo: photoUri(me?.photoUrl), turnSeconds: myTurn && table.deadline && !dealing ? config?.turnSeconds ?? 30 : undefined }}
         dropLabel={table.entry ? `${dropPts} pts` : `${dropPts} pts`} canDrop={table.phase === 'playing' && !out && table.size > 1 && !dealing}
@@ -601,18 +608,30 @@ export default function GameScreen() {
       {table.match?.between && table.match.last ? (
         <Animated.View key={`between-${table.match.deal}`} entering={FadeIn.duration(250)} accessibilityLiveRegion="polite"
           style={{ position: 'absolute', left: st.x(250), top: st.y(140), width: z(460), paddingVertical: z(12), paddingHorizontal: z(16), borderRadius: z(14), backgroundColor: 'rgba(10,8,20,0.9)', borderWidth: 1, borderColor: 'rgba(247,231,51,0.5)', alignItems: 'center', gap: z(8), zIndex: 60 }}>
-          <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(11), letterSpacing: z(1.5), color: 'rgba(255,255,255,0.7)' }}>GAME {table.match.last.deal} OF {table.match.of}</Text>
-          <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(18), color: C.yellow }}>
-            {table.match.last.winnerIdx === table.you ? 'You won this game!' : table.match.last.winnerName ? `${table.match.last.winnerName} won this game` : 'Game over'}
+          <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(11), letterSpacing: z(1.5), color: 'rgba(255,255,255,0.7)' }}>
+            {mk === 'pool' ? `POOL 101 · DEAL ${table.match.last.deal}` : mk === 'deals' ? `DEAL ${table.match.last.deal} OF ${table.match.of}` : `GAME ${table.match.last.deal} OF ${table.match.of}`}
           </Text>
+          <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(18), color: C.yellow }}>
+            {table.match.last.winnerIdx === table.you ? `You won this ${mk === 'best' ? 'game' : 'deal'}!` : table.match.last.winnerName ? `${table.match.last.winnerName} won this ${mk === 'best' ? 'game' : 'deal'}` : 'Deal over'}
+          </Text>
+          {/* Pool 101: who was knocked out by this deal */}
+          {table.match.last.knocked?.length ? (
+            <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(12), color: '#FF8A7A' }}>
+              {table.match.last.knocked.map((i) => (i === table.you ? 'You are' : `${table.seats[i]?.name ?? 'A player'} is`)).join(', ')} out (101 points)
+            </Text>
+          ) : null}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: z(12) }}>
             {table.seats.map((s) => (
-              <Text key={s.idx} style={{ fontFamily: fonts.uiBold, fontSize: z(11), color: '#fff' }}>
-                {s.idx === table.you ? 'You' : s.name}: {table.match!.wins[s.idx] ?? 0} won · {table.match!.points[s.idx] ?? 0} pts
+              <Text key={s.idx} style={{ fontFamily: fonts.uiBold, fontSize: z(11), color: table.match!.out?.[s.idx] ? 'rgba(255,255,255,0.45)' : '#fff' }}>
+                {s.idx === table.you ? 'You' : s.name}: {mk === 'pool' ? (table.match!.out?.[s.idx] ? 'out' : `${table.match!.points[s.idx] ?? 0}/${table.match!.limit ?? 101}`)
+                  : mk === 'deals' ? `${formatChips(table.match!.chips?.[s.idx] ?? 0)} chips`
+                  : `${table.match!.wins[s.idx] ?? 0} won · ${table.match!.points[s.idx] ?? 0} pts`}
               </Text>
             ))}
           </View>
-          <Text style={{ fontFamily: fonts.ui, fontSize: z(10.5), color: 'rgba(255,255,255,0.6)' }}>Next game starts in a moment…</Text>
+          <Text style={{ fontFamily: fonts.ui, fontSize: z(10.5), color: 'rgba(255,255,255,0.6)' }}>
+            {mk === 'pool' ? 'Reach 101 points and you are out. Next deal starts in a moment…' : mk === 'deals' ? 'Most chips after the last deal wins. Next deal starts in a moment…' : 'Next game starts in a moment…'}
+          </Text>
         </Animated.View>
       ) : null}
       {/* toss before the deal: one card dealt face down to each player, then all flip; highest plays first */}
@@ -662,7 +681,7 @@ export default function GameScreen() {
 
       <AnimatedModal visible={leaveOpen} title={table.phase === 'playing' ? 'EXIT GAME?' : 'LEAVE TABLE?'} onClose={() => setLeaveOpen(false)} width={440}>
         <Text style={{ fontFamily: fonts.ui, fontSize: 13 * st.k, lineHeight: 19 * st.k, color: colors.text, marginBottom: 16 * st.k }}>
-          {table.phase === 'playing' && (table.match?.of ?? 1) > 1 ? `You will be out of this game and the rest of the match (best of ${table.match!.of})${table.entry ? ' and lose your entry' : ''}.`
+          {table.phase === 'playing' && table.match && mySeat?.status !== 'out' ? `You will be out of this deal and the rest of the ${table.match.kind === 'pool' ? 'Pool 101 game' : table.match.kind === 'deals' ? `Deals game (${table.match.of} deals)` : `match (best of ${table.match.of})`}${table.entry ? ' and lose your entry' : ''}.`
             : table.phase === 'playing' && !out ? `Leaving now counts as a drop (${table.entry ? 'you pay the drop points' : 'free table'}).` : 'You can leave this table now.'}
         </Text>
         <View style={{ flexDirection: 'row', gap: 12 * st.k }}>

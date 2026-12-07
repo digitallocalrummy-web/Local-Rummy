@@ -130,8 +130,10 @@ export function classicSeats(n: number): { x: number; y: number }[] {
 
 // ---------------------------------------------------------------- players
 
-export const ClassicSeat = memo(function ClassicSeat({ st, at, seat, cards, active, status, turnSeconds }: {
+export const ClassicSeat = memo(function ClassicSeat({ st, at, seat, cards, active, status, turnSeconds, score }: {
   st: Stage; at: { x: number; y: number }; seat: SeatView; cards: number; active: boolean; status: string; turnSeconds?: number;
+  /** Pool 101 score ("52/101") or Deals chips, shown under the name. */
+  score?: string;
 }) {
   const z = st.z;
   const out = seat.status !== 'playing';
@@ -143,13 +145,19 @@ export const ClassicSeat = memo(function ClassicSeat({ st, at, seat, cards, acti
           <PlayerAvatar player={{ name: seat.name, initials: seat.code, color: seat.color, avatar: seat.avatar, photo: photoUri(seat.photo) }} size={z(AV - 14)} turnSeconds={turnSeconds} />
           {out ? (
             <View style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, borderRadius: z(AV / 2), backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(12), color: '#fff', textShadowColor: '#000', textShadowRadius: 3 }}>{seat.status === 'left' ? 'Left' : 'Dropped'}</Text>
+              <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(12), color: '#fff', textShadowColor: '#000', textShadowRadius: 3 }}>{seat.status === 'left' ? 'Left' : seat.status === 'out' ? 'Out' : 'Dropped'}</Text>
             </View>
           ) : null}
         </View>
         <View style={{ marginTop: -z(8), maxWidth: z(96), paddingHorizontal: z(8), height: z(16), justifyContent: 'center', borderRadius: z(3), backgroundColor: 'rgba(10,10,14,0.85)' }}>
           <Text numberOfLines={1} style={{ fontFamily: fonts.uiBold, fontSize: z(10.5), color: '#fff' }}>{seat.name}</Text>
         </View>
+        {/* Pool 101 / Deals score: top-left of the photo (the card count is top-right) */}
+        {score ? (
+          <View style={{ position: 'absolute', left: z(-2), top: z(2), paddingHorizontal: z(5), height: z(16), justifyContent: 'center', borderRadius: z(8), borderWidth: 1.5, borderColor: '#fff', backgroundColor: seat.status === 'out' ? '#E8452C' : '#F7E733' }}>
+            <Text numberOfLines={1} style={{ fontFamily: fonts.uiHeavy, fontSize: z(9), color: seat.status === 'out' ? '#fff' : '#1A1406' }}>{score}</Text>
+          </View>
+        ) : null}
         {/* small card count */}
         {!out ? (
           <View style={{ position: 'absolute', right: z(14), top: z(2), minWidth: z(18), height: z(18), borderRadius: z(9), backgroundColor: '#E8452C', borderWidth: 1.5, borderColor: '#fff', alignItems: 'center', justifyContent: 'center', paddingHorizontal: z(3) }}>

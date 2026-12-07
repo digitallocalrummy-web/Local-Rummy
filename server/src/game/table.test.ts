@@ -120,7 +120,7 @@ test('best of 3: three games are played, then the match winner takes the pot', {
   assert.equal(t.phase, 'ended');
   assert.equal(ends.length, 1);
   assert.equal(ends[0].winnerIdx, 0);
-  assert.deepEqual(ends[0].match, { of: 3, played: 3, wins: [2, 1] });
+  assert.deepEqual({ of: ends[0].match?.of, played: ends[0].match?.played, wins: ends[0].match?.wins }, { of: 3, played: 3, wins: [2, 1] });
   assert.deepEqual(t.result!.seats.map((x) => x.chips), [100, -100]);
   t.dispose();
 });
@@ -179,5 +179,82 @@ test('no fee by default', () => {
   t.finish(1, 'declared');
   assert.equal(t.result!.seats[1].chips, 600);
   assert.equal(t.result!.fee, 0);
+  t.dispose();
+});
+
+// ---------- Pool 101 and Deals ----------
+const hooksNoop = () => ({ onChange: () => {}, onEvent: () => {}, onEnd: (_t: Table, r: { winnerIdx: number | null }) => { ends.push(r); } });
+let ends: { winnerIdx: number | null }[] = [];
+const twoPlayers = (mode: 'pool' | 'deals', size = 2) => {
+  ends = [];
+  const t = new Table(mode, size, 100, { ...defaultConfig, payout: 'points' }, hooksNoop());
+  for (let i = 0; i < size; i++) t.addHuman({ id: `${mode}${i}`, name: `P${i}`, code: 'P', color: '#123' }, 100);
+  return t;
+};
+// one deal: `winner` declares; everyone else loses the given points
+const playDeal = (t: Table, winner: number, losers: Record<number, number>) => {
+  for (const [idx, pts] of Object.entries(losers)) t.seats[Number(idx)].dropPoints = pts;
+  t.finish(winner, 'declared');
+};
+const next = (t: Table) => (t as unknown as { nextDeal: () => void }).nextDeal();
+
+test('Pool 101: points add up, 101 or more is out, the last player left wins the pot', () => {
+  const t = twoPlayers('pool');
+  playDeal(t, 0, { 1: 80 });
+  assert.equal(t.between, true, 'a second deal follows');
+  assert.deepEqual(t.matchPoints, [0, 80]);
+  next(t);
+  playDeal(t, 1, { 0: 60 });
+  assert.equal(t.between, true);
+  assert.deepEqual(t.matchPoints, [60, 80]);
+  next(t);
+  playDeal(t, 0, { 1: 25 }); // 80 + 25 = 105 → out
+  assert.equal(t.phase, 'ended');
+  assert.equal(t.seats[1].status, 'out');
+  assert.equal(ends[0].winnerIdx, 0);
+  assert.deepEqual(t.result!.seats.map((x) => x.chips), [100, -100], 'pool always pays the whole entry');
+  assert.equal(t.result!.match!.kind, 'pool');
+  t.dispose();
+});
+
+test('Pool 101 with 3 players: a knocked-out player sits out the next deals', () => {
+  const t = twoPlayers('pool', 3);
+  playDeal(t, 0, { 1: 80, 2: 20 });
+  next(t);
+  playDeal(t, 0, { 1: 40, 2: 20 }); // P1: 120 → out; P2: 40
+  assert.equal(t.seats[1].status, 'out');
+  assert.equal(t.between, true, 'two players are still in');
+  next(t);
+  assert.equal(t.seats[1].status, 'out', 'stays out in the next deal');
+  assert.equal(t.seats[2].status, 'playing');
+  playDeal(t, 2, { 0: 80 });
+  next(t);
+  playDeal(t, 2, { 0: 30 }); // P0: 110 → out; P2 is the last one left
+  assert.equal(t.phase, 'ended');
+  assert.equal(ends[0].winnerIdx, 2);
+  assert.deepEqual(t.result!.seats.map((x) => x.chips), [-100, -100, 200]);
+  t.dispose();
+});
+
+test('Deals: fixed number of deals, losers pay their points in match chips, most chips wins', () => {
+  const t = twoPlayers('deals');
+  t.matchOf = 2;
+  playDeal(t, 0, { 1: 30 });
+  assert.equal(t.between, true);
+  assert.deepEqual(t.matchChips, [190, 130], 'both start with 160; P1 pays 30 to P0');
+  next(t);
+  playDeal(t, 1, { 0: 70 }); // P0 190 - 70 = 120; P1 130 + 70 = 200
+  assert.equal(t.phase, 'ended', 'ends after the 2nd deal');
+  assert.deepEqual(t.matchChips, [120, 200]);
+  assert.equal(ends[0].winnerIdx, 1);
+  assert.deepEqual(t.result!.seats.map((x) => x.chips), [-100, 100]);
+  assert.equal(t.result!.match!.kind, 'deals');
+  t.dispose();
+});
+
+test('Deals with no number set plays at least 2 deals', () => {
+  const t = twoPlayers('deals');
+  (t as unknown as { start: () => void }).start();
+  assert.equal(t.matchOf, 2);
   t.dispose();
 });
