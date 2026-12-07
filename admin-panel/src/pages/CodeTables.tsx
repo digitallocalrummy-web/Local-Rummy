@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent, Fragment } from 'react';
 import { ago, api, fmt, MODE_NAMES, signed } from '../api';
 import { useCanEdit } from '../auth';
+import { ask } from '../components/Confirm';
 import { PageHeader } from '../components/Shell';
 import { Avatar, Button, Card, Chips, Empty, Field, Label, Pill, SuitCard, Table, Toast, cx, inputCls } from '../components/ui';
 
@@ -220,6 +221,7 @@ function OnlinePlayers({ picked, setPicked, canEdit, onInvite, onOpen }: { picke
 // ---------------------------------------------------------------- detail
 
 function Detail({ id, canEdit }: { id: number; canEdit: boolean }) {
+  const [editing, setEditing] = useState(false);
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['code-table', id], queryFn: () => api(`/api/admin/code-tables/${id}`), refetchInterval: 2_000 });
   const [msg, setMsg] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
@@ -311,8 +313,13 @@ function Detail({ id, canEdit }: { id: number; canEdit: boolean }) {
               {d.invited.some((i: any) => i.state === 'short') && <span className="text-xs text-mute">Players short of chips can tap TOP UP in the app, or add chips from Players.</span>}
             </>
           )}
+          {canEdit && <Button variant="gold" onClick={() => setEditing(true)}>Edit game</Button>}
+          {editing && (
+            <CreateDialog preset={[]} edit={d} onClose={() => setEditing(false)}
+              onCreated={() => { setEditing(false); setMsg({ tone: 'ok', text: 'Saved. Players were told about the change.' }); qc.invalidateQueries({ queryKey: ['code-table', id] }); qc.invalidateQueries({ queryKey: ['code-tables'] }); }} />
+          )}
           {canEdit && (
-            <Button variant="danger" onClick={() => { if (confirm(`Cancel the game scheduled for ${startLabel(d.startsAt)}? Invited players get a notification.`)) act.mutate({ path: 'cancel' }); }}>Cancel scheduled game</Button>
+            <Button variant="danger" onClick={async () => { if (await ask({ title: 'Cancel this scheduled game?', body: <>The game at <b className="text-text">{startLabel(d.startsAt)}</b> will be cancelled and the invited players get a notification.</>, ok: 'Yes, cancel game', danger: true })) act.mutate({ path: 'cancel' }); }}>Cancel scheduled game</Button>
           )}
         </>
       )}
@@ -352,7 +359,7 @@ function Detail({ id, canEdit }: { id: number; canEdit: boolean }) {
                     <span className="block truncate text-[11px] text-mute">{fmt(p.chips)} chips · {p.phone ?? p.device ?? 'device unknown'}{p.appVersion ? ` · app ${p.appVersion}` : ''} · joined {p.joinedAt ? ago(p.joinedAt) : '—'}</span>
                   </span>
                   {!p.connected && <Pill tone="warn">Offline</Pill>}
-                  {canEdit && <Button variant="danger" className="!h-8 !px-2.5 !text-xs" onClick={() => { if (confirm(`Remove ${p.name} and refund their entry?`)) act.mutate({ path: 'remove', body: { playerId: p.playerId } }); }}>Remove</Button>}
+                  {canEdit && <Button variant="danger" className="!h-8 !px-2.5 !text-xs" onClick={async () => { if (await ask({ title: `Remove ${p.name}?`, body: 'They leave this table and get their entry back.', ok: 'Yes, remove', danger: true })) act.mutate({ path: 'remove', body: { playerId: p.playerId } }); }}>Remove</Button>}
                 </li>
               ))}
             </ul>
@@ -373,7 +380,7 @@ function Detail({ id, canEdit }: { id: number; canEdit: boolean }) {
               <Button variant="gold" className="flex-[1_1_160px]" disabled={d.joined.length < 2 || act.isPending} onClick={() => act.mutate({ path: 'start' })}>
                 {d.joined.length < 2 ? 'Start now (needs 2 players)' : `Start now with ${d.joined.length} players`}
               </Button>
-              <Button variant="danger" className="flex-[1_1_160px]" onClick={() => { if (confirm(`Cancel ${d.displayCode}? Everyone who joined gets their entry back.`)) act.mutate({ path: 'cancel' }); }}>Cancel and refund</Button>
+              <Button variant="danger" className="flex-[1_1_160px]" onClick={async () => { if (await ask({ title: `Cancel ${d.displayCode}?`, body: 'The table closes and everyone who joined gets their entry back.', ok: 'Yes, cancel and refund', danger: true })) act.mutate({ path: 'cancel' }); }}>Cancel and refund</Button>
             </div>
           )}
         </>
@@ -403,7 +410,7 @@ function Detail({ id, canEdit }: { id: number; canEdit: boolean }) {
               </div>
             ))}
           </div>
-          {canEdit && <Button variant="danger" onClick={() => { if (confirm('End this game now and refund every entry?')) act.mutate({ path: 'cancel' }); }}>End game and refund entries</Button>}
+          {canEdit && <Button variant="danger" onClick={async () => { if (await ask({ title: 'End this game now?', body: 'The game stops and every entry is refunded.', ok: 'Yes, end and refund', danger: true })) act.mutate({ path: 'cancel' }); }}>End game and refund entries</Button>}
         </>
       )}
       {d.status === 'playing' && !d.table && <p className="m-0 text-[13px] text-mute">Dealing…</p>}
@@ -443,34 +450,43 @@ function Detail({ id, canEdit }: { id: number; canEdit: boolean }) {
 
 const EXPIRY = [{ value: 15, label: '15 min' }, { value: 60, label: '1 hour' }, { value: 180, label: '3 hours' }, { value: 1440, label: '24 hours' }, { value: -1, label: 'Set time' }];
 
-export function CreateDialog({ onClose, onCreated, preset, schedule = false }: { onClose: () => void; onCreated: (row: any) => void; preset: any[]; schedule?: boolean }) {
+const localInput = (d: Date) => {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+/** Create a code table, or (with `edit`) change a scheduled one before it opens. */
+export function CreateDialog({ onClose, onCreated, preset, schedule = false, edit }: { onClose: () => void; onCreated: (row: any) => void; preset: any[]; schedule?: boolean; edit?: any }) {
+  // editing: how long the code stays open after the start time, as one of the choices if it matches
+  const editExp = edit ? Math.round((new Date(edit.expiresAt).getTime() - new Date(edit.startsAt).getTime()) / 60_000) : 60;
+  const editExpChoice = EXPIRY.some((x) => x.value === editExp) ? editExp : -1;
   const cfg = useQuery({ queryKey: ['config'], queryFn: () => api('/api/admin/config') });
   const modes = cfg.data?.config?.modes ?? cfg.data?.modes;
   const enabled = (['points', 'pool', 'deals'] as const).filter((m) => modes?.[m]?.enabled);
-  const [mode, setMode] = useState<string>('points');
+  const [mode, setMode] = useState<string>(edit?.mode ?? 'points');
   const m = modes?.[mode];
   // seats for this game: at least 2 (a table needs two players)
   const maxSeats = Math.max(2, m?.maxPlayers ?? 10);
-  const [players, setPlayers] = useState(Math.max(2, preset.length || 4));
-  const [entry, setEntry] = useState(0);
-  const [who, setWho] = useState<'anyone' | 'list'>(preset.length ? 'list' : 'anyone');
-  const [ids, setIds] = useState(preset.map((p) => p.code).join(', '));
-  const [exp, setExp] = useState(60);
-  const [at, setAt] = useState('');
+  const [players, setPlayers] = useState(edit?.players ?? Math.max(2, preset.length || 4));
+  const [entry, setEntry] = useState<number>(edit?.entry ?? 0);
+  const [who, setWho] = useState<'anyone' | 'list'>(edit ? (edit.allow.length ? 'list' : 'anyone') : preset.length ? 'list' : 'anyone');
+  const [ids, setIds] = useState<string>(edit ? edit.allow.join(', ') : preset.map((p) => p.code).join(', '));
+  const [exp, setExp] = useState(edit ? editExpChoice : 60);
+  const [at, setAt] = useState(edit && editExpChoice === -1 ? localInput(new Date(edit.expiresAt)) : '');
   // scheduled games start by themselves once every invited player has joined
-  const [auto, setAuto] = useState(schedule);
-  const [joker, setJoker] = useState<'open' | 'closed'>('open');
-  const [games, setGames] = useState(1);
+  const [auto, setAuto] = useState(schedule || !!edit);
+  const [joker, setJoker] = useState<'open' | 'closed'>(edit?.jokerMode ?? 'open');
+  const [games, setGames] = useState<number>(edit?.games ?? 1);
   // platform fee for this table: starts at the Game Setup default (0% unless the admin changed it)
-  const [feeSet, setFee] = useState<number | null>(null);
+  const [feeSet, setFee] = useState<number | null>(edit ? edit.feePercent ?? 0 : null);
   const fee = feeSet ?? cfg.data?.config?.feePercent ?? 0;
-  const [title, setTitle] = useState('');
+  const [title, setTitle] = useState<string>(edit?.title ?? '');
   // when the table opens: now, or a scheduled date and time
-  const [later, setLater] = useState(schedule);
+  const [later, setLater] = useState(schedule || !!edit);
   const [startAt, setStartAt] = useState(() => {
+    if (edit?.startsAt) return localInput(new Date(edit.startsAt));
     const d = new Date(Date.now() + 60 * 60_000); d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15, 0, 0);
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    return localInput(d);
   });
   const [err, setErr] = useState<string | null>(null);
   const dialog = useRef<HTMLDivElement>(null);
@@ -484,7 +500,8 @@ export function CreateDialog({ onClose, onCreated, preset, schedule = false }: {
 
   const allow = ids.split(/[\s,;]+/).map((x) => x.trim().toUpperCase()).filter(Boolean).map((x) => (x.startsWith('LR-') ? x : `LR-${x}`));
   const create = useMutation({
-    mutationFn: () => api('/api/admin/code-tables', {
+    mutationFn: () => api(edit ? `/api/admin/code-tables/${edit.id}` : '/api/admin/code-tables', {
+      method: edit ? 'PUT' : 'POST',
       body: {
         title: title.trim() || undefined, mode, players: Math.max(2, Math.min(players, maxSeats)), entry,
         allow: who === 'list' ? allow : [], autoStart: auto, jokerMode: joker, games, feePercent: entry ? fee : 0,
@@ -508,7 +525,7 @@ export function CreateDialog({ onClose, onCreated, preset, schedule = false }: {
       <div className="flex min-h-full items-start justify-center p-4 sm:items-center" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="ct-title" className="w-full max-w-[560px] rounded-2xl border border-line bg-panel p-5 shadow-2xl">
         <div className="mb-3 flex items-center gap-3">
-          <h2 id="ct-title" className="m-0 flex-1 text-lg font-extrabold">{later ? 'Schedule a game' : 'Create code table'}</h2>
+          <h2 id="ct-title" className="m-0 flex-1 text-lg font-extrabold">{edit ? `Edit scheduled game ${edit.displayCode}` : later ? 'Schedule a game' : 'Create code table'}</h2>
           <button onClick={onClose} aria-label="Close" className="h-9 w-9 cursor-pointer rounded-lg border-0 bg-transparent text-xl text-mute hover:bg-raised">×</button>
         </div>
         {!modes ? <p className="text-sm text-mute">Loading game settings…</p> : (
@@ -612,7 +629,7 @@ export function CreateDialog({ onClose, onCreated, preset, schedule = false }: {
             {err && <Toast tone="bad">{err}</Toast>}
             <div className="flex justify-end gap-2">
               <Button type="button" onClick={onClose}>Cancel</Button>
-              <Button variant="gold" disabled={create.isPending || !enabled.length}>{create.isPending ? 'Creating…' : later ? 'Schedule game' : 'Create and get code'}</Button>
+              <Button variant="gold" disabled={create.isPending || !enabled.length}>{create.isPending ? 'Saving…' : edit ? (later ? 'Save changes' : 'Save and open now') : later ? 'Schedule game' : 'Create and get code'}</Button>
             </div>
           </form>
         )}

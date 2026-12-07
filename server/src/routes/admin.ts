@@ -7,7 +7,7 @@ import { requireAdmin, signAdmin } from '../auth';
 import { configSchema, fixModes, getConfig, getConfigMeta, saveConfig } from '../config';
 import { db, schema } from '../db';
 import { photoPath } from './player';
-import { cancelCodeTable, cancelTable, codeTableLive, emitToPlayer, notifyScheduled, isOnline, kickPlayer, liveTables, messageTable, newTableCode, onlineCount, onlinePlayerIds, openCodeTable, playerWhere, pushWallet, removeFromCodeTable, renotifyCodeTable, skipTurn, startCodeTable } from '../game/manager';
+import { cancelCodeTable, cancelTable, codeTableLive, emitToPlayer, notifyEdited, notifyScheduled, isOnline, kickPlayer, liveTables, messageTable, newTableCode, onlineCount, onlinePlayerIds, openCodeTable, playerWhere, pushWallet, removeFromCodeTable, renotifyCodeTable, skipTurn, startCodeTable } from '../game/manager';
 import { pushToPlayers, sendPush } from '../push';
 import { InsufficientChips, moveChips } from '../wallet';
 import { bonusState, istDay } from './player';
@@ -263,7 +263,9 @@ export async function adminRoutes(app: FastifyInstance) {
       return { ...codeView(row), createdByName: creator?.name ?? null, joined, invited, table: t && t.phase !== 'waiting' ? t.adminView() : null };
     });
 
-    r.post('/api/admin/code-tables', canEdit, async (req, reply) => {
+    // checks for a code table's details, shared by create and edit; returns the row values or an error message
+    const checkTable = async (raw: unknown, log: { warn: (o: object, m: string) => void }) => {
+      const fail = (error: string) => ({ error } as const);
       const body = z.object({
         title: z.string().trim().max(60).optional(),
         mode: z.enum(['points', 'pool', 'deals']),
@@ -280,44 +282,75 @@ export async function adminRoutes(app: FastifyInstance) {
         expiresAt: z.string().datetime({ offset: true }).optional(),
         /** Scheduled game: when the table opens. Left out = open now. */
         startsAt: z.string().datetime({ offset: true }).optional(),
-      }).safeParse(req.body);
+      }).safeParse(raw);
       if (!body.success) {
         // say which detail is wrong, so it can be fixed
         const i = body.error.issues[0];
         const field = ({ players: 'Players', entry: 'Entry', allow: 'Player IDs', expiresInMinutes: 'Code expires after', expiresAt: 'Expiry time', title: 'Table name', mode: 'Game', jokerMode: 'Joker', games: 'Games', feePercent: 'Game fee', startsAt: 'Start time' } as Record<string, string>)[String(i?.path[0])] ?? String(i?.path.join('.') || 'details');
-        req.log.warn({ issues: body.error.issues, body: req.body }, 'code table rejected');
-        return reply.code(400).send({ error: `Check the table details: ${field} – ${i?.message ?? 'not valid'}.` });
+        log.warn({ issues: body.error.issues, body: raw }, 'code table rejected');
+        return fail(`Check the table details: ${field} – ${i?.message ?? 'not valid'}.`);
       }
       const b = body.data;
       const m = getConfig().modes[b.mode];
-      if (!m) return reply.code(400).send({ error: 'Unknown game.' });
-      if (b.players > m.maxPlayers) return reply.code(400).send({ error: `This game allows up to ${m.maxPlayers} players.` });
-      if (b.entry !== 0 && !m.entries.includes(b.entry)) return reply.code(400).send({ error: 'Pick one of the entry amounts in Game setup, or free.' });
+      if (!m) return fail('Unknown game.');
+      if (b.players > m.maxPlayers) return fail(`This game allows up to ${m.maxPlayers} players.`);
+      if (b.entry !== 0 && !m.entries.includes(b.entry)) return fail('Pick one of the entry amounts in Game setup, or free.');
       // allow list: player IDs like LR-12345, checked against real players
       const allow = [...new Set(b.allow.map((c) => (c.startsWith('LR-') ? c : `LR-${c}`)))];
       if (allow.length) {
         const found = await db.query.players.findMany({ where: inArray(schema.players.code, allow), columns: { code: true } });
         const missing = allow.filter((c) => !found.some((f) => f.code === c));
-        if (missing.length) return reply.code(400).send({ error: `No player with ID ${missing.join(', ')}.` });
-        if (allow.length < 2) return reply.code(400).send({ error: 'Invite at least 2 players, or leave the list empty for anyone with the code.' });
-        if (allow.length > b.players) return reply.code(400).send({ error: `You invited ${allow.length} players but the table has ${b.players} seats.` });
+        if (missing.length) return fail(`No player with ID ${missing.join(', ')}.`);
+        if (allow.length < 2) return fail('Invite at least 2 players, or leave the list empty for anyone with the code.');
+        if (allow.length > b.players) return fail(`You invited ${allow.length} players but the table has ${b.players} seats.`);
       }
       // scheduled: the table opens at startsAt; the code then lasts the chosen time from that moment
       const startsAt = b.startsAt ? new Date(b.startsAt) : null;
-      if (startsAt && startsAt.getTime() < Date.now() + 60_000) return reply.code(400).send({ error: 'Choose a start time at least 1 minute from now.' });
-      if (startsAt && startsAt.getTime() > Date.now() + 7 * 24 * 3600_000) return reply.code(400).send({ error: 'Games can be scheduled up to 7 days ahead.' });
+      if (startsAt && startsAt.getTime() < Date.now() + 60_000) return fail('Choose a start time at least 1 minute from now.');
+      if (startsAt && startsAt.getTime() > Date.now() + 7 * 24 * 3600_000) return fail('Games can be scheduled up to 7 days ahead.');
       const from = startsAt?.getTime() ?? Date.now();
       const expiresAt = b.expiresAt ? new Date(b.expiresAt) : new Date(from + (b.expiresInMinutes ?? 60) * 60_000);
-      if (expiresAt.getTime() < from + 60_000) return reply.code(400).send({ error: startsAt ? 'The code must stay open after the start time.' : 'Choose an expiry time in the future.' });
-      if (expiresAt.getTime() > from + 7 * 24 * 3600_000) return reply.code(400).send({ error: 'Codes can last at most 7 days.' });
+      if (expiresAt.getTime() < from + 60_000) return fail(startsAt ? 'The code must stay open after the start time.' : 'Choose an expiry time in the future.');
+      if (expiresAt.getTime() > from + 7 * 24 * 3600_000) return fail('Codes can last at most 7 days.');
+      return {
+        values: {
+          // scheduled for invited players: one seat each, and it starts by itself once all of them have joined
+          title: b.title || null, mode: b.mode, players: startsAt && allow.length ? allow.length : b.players, entry: b.entry,
+          allow, autoStart: startsAt ? true : b.autoStart, jokerMode: b.jokerMode, games: b.games, feePercent: b.feePercent ?? getConfig().feePercent ?? 0, expiresAt,
+          startsAt,
+        },
+      } as const;
+    };
+
+    r.post('/api/admin/code-tables', canEdit, async (req, reply) => {
+      const c = await checkTable(req.body, req.log);
+      if ('error' in c) return reply.code(400).send({ error: c.error });
+      const { startsAt, ...v } = c.values;
       const [row] = await db.insert(schema.codeTables).values({
-        // scheduled for invited players: one seat each, and it starts by itself once all of them have joined
-        code: newTableCode(), title: b.title || null, mode: b.mode, players: startsAt && allow.length ? allow.length : b.players, entry: b.entry,
-        allow, autoStart: startsAt ? true : b.autoStart, jokerMode: b.jokerMode, games: b.games, feePercent: b.feePercent ?? getConfig().feePercent ?? 0, expiresAt, createdBy: req.admin!.sub,
+        ...v, code: newTableCode(), createdBy: req.admin!.sub,
         ...(startsAt ? { startsAt, status: 'scheduled' as const } : {}),
       }).returning();
       if (startsAt) await notifyScheduled(row); // opens later, by the scheduler
       else openCodeTable(row, true); // invited players get the invitation in the app right away
+      return codeView(row);
+    });
+
+    // edit a scheduled game (before it opens); choosing "open now" opens it straight away
+    r.put('/api/admin/code-tables/:id', canEdit, async (req, reply) => {
+      const id = Number((req.params as { id: string }).id);
+      const before = await db.query.codeTables.findFirst({ where: eq(schema.codeTables.id, id) });
+      if (!before) return reply.code(404).send({ error: 'Code table not found.' });
+      if (before.status !== 'scheduled') return reply.code(409).send({ error: 'Only scheduled games can be edited. This one has already opened.' });
+      const c = await checkTable(req.body, req.log);
+      if ('error' in c) return reply.code(400).send({ error: c.error });
+      const { startsAt, ...v } = c.values;
+      const moved = !!startsAt && startsAt.getTime() !== before.startsAt?.getTime();
+      const [row] = await db.update(schema.codeTables).set({
+        ...v, startsAt, status: startsAt ? 'scheduled' : 'open', ...(moved ? { remindedAt: null } : {}),
+      }).where(and(eq(schema.codeTables.id, id), eq(schema.codeTables.status, 'scheduled'))).returning();
+      if (!row) return reply.code(409).send({ error: 'This game just opened, so it can no longer be edited.' });
+      if (startsAt) await notifyEdited(before, row);
+      else openCodeTable(row, true);
       return codeView(row);
     });
 

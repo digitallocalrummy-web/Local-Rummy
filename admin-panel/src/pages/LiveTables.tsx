@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { ago, api, fmt, MODE_NAMES } from '../api';
 import { useCanEdit } from '../auth';
+import { ask } from '../components/Confirm';
 import { PageHeader } from '../components/Shell';
 import { Avatar, Button, Card, Chips, Empty, Kpi, Label, Pill, SuitCard, Table, Toast, cx, inputCls } from '../components/ui';
 
@@ -101,7 +102,7 @@ export default function LiveTables() {
             {canEdit && t.phase === 'playing' && (
               <div className="flex flex-wrap gap-2">
                 <Button className="flex-[1_1_130px]" onClick={() => act.mutate({ path: 'skip' })}>Skip current turn</Button>
-                <Button variant="danger" className="flex-[1_1_100%]" onClick={() => { if (confirm(`End the deal at ${t.id} and refund every entry?`)) act.mutate({ path: 'cancel' }); }}>End deal and refund entries</Button>
+                <Button variant="danger" className="flex-[1_1_100%]" onClick={async () => { if (await ask({ title: 'End this deal?', body: `Table ${t.id} stops and every entry is refunded.`, ok: 'Yes, end and refund', danger: true })) act.mutate({ path: 'cancel' }); }}>End deal and refund entries</Button>
               </div>
             )}
           </aside>

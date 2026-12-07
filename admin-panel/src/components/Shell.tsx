@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router';
 import { api } from '../api';
 import { useAuth } from '../auth';
+import { ConfirmHost } from './Confirm';
 import { TopupAlerts } from './TopupAlerts';
 import { Avatar, Crown, Icon, cx } from './ui';
 
@@ -113,6 +114,8 @@ export function Shell() {
         </main>
         {/* players asking for chips: popup on every page */}
         <TopupAlerts />
+        {/* our "Are you sure?" popups */}
+        <ConfirmHost />
 
         {/* Phone: bottom tabs */}
         <nav aria-label="Main pages" className="fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-nav/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">

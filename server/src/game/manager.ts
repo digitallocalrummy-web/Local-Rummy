@@ -623,6 +623,19 @@ export async function notifyScheduled(row: CodeRow) {
   pushToPlayers(await allowedIds(row), `Game scheduled: ${istTime(row.startsAt!)}`, `${gameLine(row)}. We will remind you 10 minutes before.`, { kind: 'scheduled', id: row.id }).catch(() => {});
 }
 
+/** After the admin edits a scheduled game: tell new players, removed players, and everyone about a new time or details. */
+export async function notifyEdited(before: CodeRow, row: CodeRow) {
+  const added = row.allow.filter((c) => !before.allow.includes(c));
+  const removed = before.allow.filter((c) => !row.allow.includes(c));
+  const ids = async (codes: string[]) => (codes.length ? (await db.query.players.findMany({ where: inArray(schema.players.code, codes), columns: { id: true } })).map((p) => p.id) : []);
+  const stay = row.allow.filter((c) => before.allow.includes(c));
+  const when = istTime(row.startsAt!);
+  const timeMoved = before.startsAt?.getTime() !== row.startsAt?.getTime();
+  pushToPlayers(await ids(added), `Game scheduled: ${when}`, `${gameLine(row)}. We will remind you 10 minutes before.`, { kind: 'scheduled', id: row.id }).catch(() => {});
+  pushToPlayers(await ids(removed), 'Game cancelled', `You are no longer in the ${istTime(before.startsAt!)} game.`, { kind: 'scheduled' }).catch(() => {});
+  pushToPlayers(await ids(stay), timeMoved ? `Game moved to ${when}` : 'Game details changed', `${gameLine(row)} · ${when}.`, { kind: 'scheduled', id: row.id }).catch(() => {});
+}
+
 let scheduler: ReturnType<typeof setInterval> | null = null;
 /** Every 20 s: send 10-minute reminders, and open scheduled games whose time has come. Survives restarts (it reads the database). */
 export function startScheduler() {

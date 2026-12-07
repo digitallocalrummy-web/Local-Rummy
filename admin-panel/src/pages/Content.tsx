@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { api, fmt } from '../api';
 import { useCanEdit } from '../auth';
+import { ask } from '../components/Confirm';
 import { PageHeader } from '../components/Shell';
 import { Button, Card, Crown, Empty, Field, Pill, Table, Toast, inputCls } from '../components/ui';
 
@@ -40,7 +41,7 @@ export default function Content() {
               <div className="min-w-0 flex-[1_1_160px] text-xs text-mute">Opens: {b.target}</div>
               {b.status === 'live' ? <Pill tone="ok">Live</Pill> : b.status === 'scheduled' ? <Pill tone="info">Scheduled</Pill> : <Pill>Ended</Pill>}
               {canEdit && <Button className="!h-9" onClick={() => patch.mutate({ id: b.id, status: b.status === 'live' ? 'ended' : 'live' })}>{b.status === 'live' ? 'Take down' : 'Go live'}</Button>}
-              {canEdit && <Button variant="danger" className="!h-9" onClick={() => { if (confirm(`Delete banner “${b.title}”?`)) del.mutate(b.id); }}>Delete</Button>}
+              {canEdit && <Button variant="danger" className="!h-9" onClick={async () => { if (await ask({ title: 'Delete this banner?', body: `“${b.title}” is removed from the lobby.`, ok: 'Yes, delete', danger: true })) del.mutate(b.id); }}>Delete</Button>}
             </div>
           ))}
           {!list.length && <Empty>No banners yet.</Empty>}

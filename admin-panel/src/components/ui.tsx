@@ -1,5 +1,5 @@
 import { serverStore } from '../api';
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 
@@ -30,7 +30,7 @@ export const Pill = ({ tone = 'mute', children }: { tone?: Tone; children: React
   <span className={cx('inline-flex items-center gap-1.5 rounded-full px-2.5 py-[3px] text-[11px] font-extrabold whitespace-nowrap uppercase', tones[tone])}>{children}</span>
 );
 
-export function Button({ variant = 'line', className, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'gold' | 'line' | 'danger' | 'warn' }) {
+export function Button({ variant = 'line', className, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'gold' | 'line' | 'danger' | 'warn'; ref?: Ref<HTMLButtonElement> }) {
   const v = {
     gold: 'bg-gold text-[#1A1406] border-0 hover:bg-gold2',
     line: 'bg-transparent border border-line2 text-text hover:bg-raised',

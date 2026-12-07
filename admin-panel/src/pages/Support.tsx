@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { ago, api } from '../api';
+import { ask } from '../components/Confirm';
 import { PageHeader } from '../components/Shell';
 import { Avatar, Button, Card, Chips, Empty, Label, Pill, Toast, cx, inputCls } from '../components/ui';
 
@@ -71,7 +72,7 @@ export default function Support() {
                 <textarea id="reply" value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Write a reply. The player sees it in the app’s Help screen." className={inputCls + ' !h-20 resize-y py-2.5'} />
                 <div className="flex flex-wrap gap-2">
                   {d.status === 'open' ? <Button type="button" onClick={() => setSt.mutate('solved')}>Mark solved</Button> : <Button type="button" onClick={() => setSt.mutate('open')}>Reopen</Button>}
-                  {d.kind === 'report' && d.against && d.against.status !== 'blocked' && <Button type="button" variant="danger" onClick={() => { if (confirm(`Block ${d.against.name}?`)) block.mutate(d.against.id); }}>Block reported player</Button>}
+                  {d.kind === 'report' && d.against && d.against.status !== 'blocked' && <Button type="button" variant="danger" onClick={async () => { if (await ask({ title: `Block ${d.against.name}?`, body: 'They are signed out and cannot play until you unblock them.', ok: 'Yes, block', danger: true })) block.mutate(d.against.id); }}>Block reported player</Button>}
                   <Button variant="gold" className="ml-auto" disabled={!reply.trim() || send.isPending}>Send reply</Button>
                 </div>
               </form>
