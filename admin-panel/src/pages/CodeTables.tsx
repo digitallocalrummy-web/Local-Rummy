@@ -4,7 +4,6 @@ import { ago, api, fmt, MODE_NAMES, signed } from '../api';
 import { useCanEdit } from '../auth';
 import { PageHeader } from '../components/Shell';
 import { Avatar, Button, Card, Chips, Empty, Field, Label, Pill, SuitCard, Table, Toast, cx, inputCls } from '../components/ui';
-import { WatchGame } from '../components/WatchGame';
 
 type Status = 'open' | 'playing' | 'finished' | 'cancelled' | 'expired' | 'scheduled';
 const STATUS: Record<Status, { label: string; tone: 'info' | 'ok' | 'gold' | 'mute' | 'bad' | 'warn' }> = {
@@ -221,7 +220,6 @@ function OnlinePlayers({ picked, setPicked, canEdit, onInvite, onOpen }: { picke
 // ---------------------------------------------------------------- detail
 
 function Detail({ id, canEdit }: { id: number; canEdit: boolean }) {
-  const [watch, setWatch] = useState(false);
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['code-table', id], queryFn: () => api(`/api/admin/code-tables/${id}`), refetchInterval: 2_000 });
   const [msg, setMsg] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
@@ -384,8 +382,6 @@ function Detail({ id, canEdit }: { id: number; canEdit: boolean }) {
       {/* playing: live view */}
       {d.status === 'playing' && d.table && (
         <>
-          <Button variant="gold" onClick={() => setWatch(true)}>👁 Watch game live</Button>
-          {watch && <WatchGame tableId={d.table.id} title={`${d.displayCode}${d.title ? ` · ${d.title}` : ''}`} onClose={() => setWatch(false)} />}
           <div className="flex gap-2.5">
             {[['Wild joker', <SuitCard key="w" c={d.table.wild} />], ['Open card', <SuitCard key="o" c={d.table.open} />], ['Turns', <b key="t" className="text-white">{d.table.turnCount}</b>]].map(([l, v], i) => (
               <div key={i} className="flex-1 rounded-[10px] border border-[#1E6B45] bg-felt px-3 py-2.5"><Label className="!text-[#CFE3D6]">{l}</Label><span className="mt-0.5 block text-lg">{v}</span></div>
@@ -453,6 +449,8 @@ export function CreateDialog({ onClose, onCreated, preset, schedule = false }: {
   const enabled = (['points', 'pool', 'deals'] as const).filter((m) => modes?.[m]?.enabled);
   const [mode, setMode] = useState<string>('points');
   const m = modes?.[mode];
+  // seats for this game: at least 2 (a table needs two players)
+  const maxSeats = Math.max(2, m?.maxPlayers ?? 10);
   const [players, setPlayers] = useState(Math.max(2, preset.length || 4));
   const [entry, setEntry] = useState(0);
   const [who, setWho] = useState<'anyone' | 'list'>(preset.length ? 'list' : 'anyone');
@@ -488,7 +486,7 @@ export function CreateDialog({ onClose, onCreated, preset, schedule = false }: {
   const create = useMutation({
     mutationFn: () => api('/api/admin/code-tables', {
       body: {
-        title: title.trim() || undefined, mode, players: Math.min(players, m?.maxPlayers ?? players), entry,
+        title: title.trim() || undefined, mode, players: Math.max(2, Math.min(players, maxSeats)), entry,
         allow: who === 'list' ? allow : [], autoStart: auto, jokerMode: joker, games, feePercent: entry ? fee : 0,
         ...(exp === -1 ? { expiresAt: at ? new Date(at).toISOString() : undefined } : { expiresInMinutes: exp }),
         ...(later && startAt ? { startsAt: new Date(startAt).toISOString() } : {}),
@@ -506,7 +504,8 @@ export function CreateDialog({ onClose, onCreated, preset, schedule = false }: {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 sm:items-center" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-black/60" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="flex min-h-full items-start justify-center p-4 sm:items-center" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="ct-title" className="w-full max-w-[560px] rounded-2xl border border-line bg-panel p-5 shadow-2xl">
         <div className="mb-3 flex items-center gap-3">
           <h2 id="ct-title" className="m-0 flex-1 text-lg font-extrabold">{later ? 'Schedule a game' : 'Create code table'}</h2>
@@ -521,16 +520,16 @@ export function CreateDialog({ onClose, onCreated, preset, schedule = false }: {
               <Chips label="Game" value={mode} onChange={(v) => { setMode(v); setEntry(0); }} options={enabled.map((x) => ({ value: x, label: MODE_NAMES[x] }))} />
             </div>
             {mode !== 'points' && <p className="-mt-2 mb-0 text-xs text-warn">Pool 101 and Deals currently finish after one deal, like Points.</p>}
-            <Field label={`Players at the table (2–${m?.maxPlayers ?? 10})`} id="ct-players">
-              <select id="ct-players" value={Math.min(players, m?.maxPlayers ?? 10)} onChange={(e) => setPlayers(Number(e.target.value))} className={inputCls}>
-                {Array.from({ length: Math.max(1, (m?.maxPlayers ?? 10) - 1) }, (_, i) => i + 2).map((n) => <option key={n} value={n}>{n} players</option>)}
+            <Field label={`Players at the table (2–${maxSeats})`} id="ct-players">
+              <select id="ct-players" value={Math.max(2, Math.min(players, maxSeats))} onChange={(e) => setPlayers(Number(e.target.value))} className={inputCls}>
+                {Array.from({ length: maxSeats - 1 }, (_, i) => i + 2).map((n) => <option key={n} value={n}>{n} players</option>)}
               </select>
             </Field>
             <div className="flex flex-col gap-1.5"><Label>Entry</Label>
               <Chips label="Entry" value={entry} onChange={setEntry} options={[{ value: 0, label: 'Free' }, ...(m?.entries ?? []).map((e: number) => ({ value: e, label: `${fmt(e)} chips` }))]} />
             </div>
             {entry > 0 && (() => {
-              const seats = Math.min(players, m?.maxPlayers ?? players), pot = entry * (seats - 1), kept = Math.round((pot * fee) / 100);
+              const seats = Math.max(2, Math.min(players, maxSeats)), pot = entry * (seats - 1), kept = Math.round((pot * fee) / 100);
               return (
                 <div className="flex flex-col gap-1.5">
                   <Label>Game fee (platform keeps)</Label>
@@ -617,6 +616,7 @@ export function CreateDialog({ onClose, onCreated, preset, schedule = false }: {
             </div>
           </form>
         )}
+      </div>
       </div>
     </div>
   );

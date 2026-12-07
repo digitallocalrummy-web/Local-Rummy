@@ -93,7 +93,7 @@ export default function GameSetup() {
               <div className="flex flex-col gap-2">
                 <Label>Players per table · up to {m.maxPlayers}</Label>
                 <div role="group" aria-label={`Maximum players for ${name}`} className="flex flex-wrap gap-1.5">
-                  {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
+                  {Array.from({ length: 9 }, (_, i) => i + 2).map((n) => (
                     <button key={n} aria-label={`Up to ${n} players`} aria-pressed={n === m.maxPlayers} onClick={() => c.edit((x) => { x.modes[k].maxPlayers = n; })}
                       className={cx('h-9 w-[34px] cursor-pointer rounded-[9px] border text-[13px] font-extrabold', n <= m.maxPlayers ? 'border-gold/50 bg-gold/16 text-gold2' : 'border-line2 bg-field text-faint')}>{n}</button>
                   ))}

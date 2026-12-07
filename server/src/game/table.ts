@@ -645,10 +645,7 @@ export class Table {
       seated: this.seats.length, humans: this.humans.length,
       startedAt: this.startedAt || null, createdAt: this.createdAt, lastActionAt: this.lastActionAt,
       turnCount: this.turnCount, deckCount: this.deck.length, open: this.pile[this.pile.length - 1]?.card ?? null,
-      wild: this.wild, turn: this.turn, deadline: this.deadline,
-      // for the admin's "Watch game" screen: every hand, and the last few discards with who threw them
-      hands: this.seats.map((s) => s.hand),
-      discards: this.pile.slice(-8).map((x) => ({ card: x.card, by: x.by })),
+      wild: this.wild, turn: this.turn,
       codeTableId: this.codeTableId,
       match: this.matchOf > 1 ? { deal: this.matchDeal, of: this.matchOf, between: this.between, wins: this.seats.map((x) => this.matchWins[x.idx] ?? 0), points: this.seats.map((x) => this.matchPoints[x.idx] ?? 0) } : null,
       seats: this.seats.map((s) => ({ idx: s.idx, name: s.name, code: s.code, color: s.color, avatar: s.avatar ?? null, photo: s.photo ?? null, isBot: s.kind === 'bot', playerId: s.playerId ?? null, joinedAt: s.joinedAt ?? null, cards: s.hand.length, status: s.status, connected: s.connected, points: s.status === 'playing' ? arrange(s.hand.slice(0, 13), this.wildRank, 4000).points : s.dropPoints ?? null })),

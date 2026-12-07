@@ -69,6 +69,13 @@ let meta = { updatedAt: new Date(0), updatedBy: null as string | null };
 /** Emits 'change' with the new config whenever an admin publishes. */
 export const configEvents = new EventEmitter();
 
+/** A table needs at least 2 players: an older "up to 1" setting goes back to the default. */
+export function fixModes(c: GameConfig): GameConfig {
+  const modes = { ...c.modes };
+  for (const k of Object.keys(modes) as ModeId[]) if (modes[k].maxPlayers < 2) modes[k] = { ...modes[k], maxPlayers: defaultConfig.modes[k].maxPlayers };
+  return { ...c, modes };
+}
+
 export async function loadConfig() {
   const row = await db.query.appConfig.findFirst({ where: eq(schema.appConfig.id, 1) });
   if (!row) {
@@ -76,7 +83,7 @@ export async function loadConfig() {
     current = defaultConfig;
   } else {
     // merge so new settings added in later versions get their defaults
-    current = configSchema.parse({ ...defaultConfig, ...(row.value as object) });
+    current = fixModes(configSchema.parse({ ...defaultConfig, ...(row.value as object) }));
     meta = { updatedAt: row.updatedAt, updatedBy: row.updatedBy };
   }
   return current;

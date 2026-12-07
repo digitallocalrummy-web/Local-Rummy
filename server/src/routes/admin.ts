@@ -4,7 +4,7 @@ import { and, asc, count, desc, eq, gte, ilike, inArray, lt, or, sql, sum } from
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireAdmin, signAdmin } from '../auth';
-import { configSchema, getConfig, getConfigMeta, saveConfig } from '../config';
+import { configSchema, fixModes, getConfig, getConfigMeta, saveConfig } from '../config';
 import { db, schema } from '../db';
 import { photoPath } from './player';
 import { cancelCodeTable, cancelTable, codeTableLive, emitToPlayer, notifyScheduled, isOnline, kickPlayer, liveTables, messageTable, newTableCode, onlineCount, onlinePlayerIds, openCodeTable, playerWhere, pushWallet, removeFromCodeTable, renotifyCodeTable, skipTurn, startCodeTable } from '../game/manager';
@@ -197,7 +197,7 @@ export async function adminRoutes(app: FastifyInstance) {
     r.put('/api/admin/config', canEdit, async (req, reply) => {
       const parsed = configSchema.safeParse(req.body);
       if (!parsed.success) return reply.code(400).send({ error: 'Some settings are out of range.', issues: parsed.error.issues });
-      const config = await saveConfig(parsed.data, req.admin!.name);
+      const config = await saveConfig(fixModes(parsed.data), req.admin!.name);
       return { config, ...getConfigMeta() };
     });
 
