@@ -1,10 +1,11 @@
 import { router } from 'expo-router';
 import { KeyRound, Mail, Pencil } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ScrollView, Text, TextInput, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { photoUri, useSession, type Invite } from '../net/session';
 import { AnimatedModal } from './AnimatedModal';
+import { RequestingNote } from './TopupAlert';
 import { useSettings } from '../state/settings';
 import { colors, fonts } from '../theme';
 import { formatChips } from './ChipBalance';
@@ -19,7 +20,7 @@ const GOLD3 = '#C9A24A';
 // ---------------------------------------------------------------- play with code
 
 export function CodePane({ z }: { z: Z }) {
-  const { joinPrivate, joinInvite, invites, me, topup, requestTopup } = useSession();
+  const { joinPrivate, joinInvite, invites, me, topup, requestTopup, topupResult } = useSession();
   const [topBusy, setTopBusy] = useState(false);
   const { tap } = useSettings();
   const [code, setCode] = useState('');
@@ -27,6 +28,11 @@ export function CodePane({ z }: { z: Z }) {
   const [error, setError] = useState<string | null>(null);
   // not enough chips for the table: a clear alert instead of a small line of text
   const [lowBalance, setLowBalance] = useState<string | null>(null);
+  // the organiser answered the top-up: their alert replaces this one
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- closing a dialog in answer to a server event
+    if (topupResult) setLowBalance(null);
+  }, [topupResult]);
   const fail = (msg: string) => { if (/minimum balance/i.test(msg)) { tap('medium'); setLowBalance(msg); } else setError(msg); };
   const ready = code.replace(/^LR-?/, '').length >= 4;
 
@@ -112,15 +118,15 @@ export function CodePane({ z }: { z: Z }) {
           const sent = topup === 'sent';
           return (
             <>
-              <Text style={{ fontFamily: fonts.ui, fontSize: z(12), lineHeight: z(18), color: colors.text, marginBottom: z(14) }}>
+              {sent && <View style={{ marginBottom: z(12) }}><RequestingNote z={z} amount={more} /></View>}
+              {!sent && <Text style={{ fontFamily: fonts.ui, fontSize: z(12), lineHeight: z(18), color: colors.text, marginBottom: z(14) }}>
                 {lowBalance?.replace(/^You don't have the minimum balance\.\s*/, '')}{' '}
-                {sent ? 'Top-up request sent. The organiser will add chips and you will get a notification; then join again.'
-                  : topup === 'dismissed' ? 'The organiser could not add chips right now. You can ask again.'
+                {topup === 'dismissed' ? 'The organiser could not add chips right now. You can ask again.'
                   : 'Tap TOP UP to ask the organiser to add chips to your account.'}
-              </Text>
+              </Text>}
               <View style={{ flexDirection: 'row', gap: z(10) }}>
                 <Pill z={z} line label="Not now" onPress={() => setLowBalance(null)} style={{ flex: 1 }} fs={14} />
-                <Pill z={z} label={sent ? 'REQUEST SENT' : 'TOP UP'} busy={topBusy} disabled={sent} style={{ flex: 1.4 }}
+                <Pill z={z} label={sent ? 'REQUESTING…' : 'TOP UP'} busy={topBusy} disabled={sent} style={{ flex: 1.4 }}
                   onPress={async () => {
                     setTopBusy(true);
                     try { await requestTopup(more, `table ${code.trim().toUpperCase()}`); tap('success'); } catch { /* the message stays; they can retry */ }

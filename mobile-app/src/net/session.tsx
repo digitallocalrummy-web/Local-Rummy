@@ -103,6 +103,9 @@ interface SessionValue {
   /** The player's chip top-up request to the admin: 'sent' while waiting, then 'done' or 'dismissed'. */
   topup: 'idle' | 'sent' | 'done' | 'dismissed';
   requestTopup: (amount: number, context?: string) => Promise<void>;
+  /** The admin's answer to a top-up request, shown as an alert until the player closes it. */
+  topupResult: { status: 'done' | 'dismissed'; amount: number; chips: number } | null;
+  clearTopupResult: () => void;
   retry: () => void;
   refreshMe: () => Promise<void>;
   claimBonus: () => Promise<{ amount: number; chips: number }>;
@@ -158,6 +161,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [lastResult, setLastResult] = useState<SessionValue['lastResult']>(null);
   const [rejoinUntil, setRejoinUntil] = useState<number | null>(null);
   const [topup, setTopup] = useState<SessionValue['topup']>('idle');
+  const [topupResult, setTopupResult] = useState<SessionValue['topupResult']>(null);
   const token = useRef<string | null>(null);
   const socket = useRef<Socket | null>(null);
   const listeners = useRef(new Set<(e: TableEvent) => void>());
@@ -207,9 +211,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         s.on('connect_error', () => setConnected(false));
         s.on('config', (c: PublicConfig) => setConfig(c));
         s.on('wallet', (w: { chips: number }) => setMe((m) => (m ? { ...m, chips: w.chips } : m)));
-        s.on('topup', (t: { status: 'done' | 'dismissed'; chips?: number }) => {
+        s.on('topup', (t: { status: 'done' | 'dismissed'; chips?: number; amount?: number }) => {
           setTopup(t.status);
           if (t.chips != null) setMe((m) => (m ? { ...m, chips: t.chips! } : m));
+          setTopupResult({ status: t.status, amount: t.amount ?? 0, chips: t.chips ?? 0 });
         });
         s.on('table', (v: TableView) => { tableRef.current = v; setTable(v); setNotice(null); });
         // the organiser removed us, or cancelled / expired the table before it started
@@ -251,7 +256,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [meId, profileDone, call]);
 
   const value = useMemo<SessionValue>(() => ({
-    status, error, me, config, banners, connected, table, notice, invites, lastResult, rejoinUntil, topup,
+    status, error, me, config, banners, connected, table, notice, invites, lastResult, rejoinUntil, topup, topupResult,
     retry: () => setAttempt((a) => a + 1),
     refreshMe,
     claimBonus: async () => {
@@ -259,6 +264,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       await refreshMe();
       return r;
     },
+    clearTopupResult: () => setTopupResult(null),
     requestTopup: async (amount: number, context?: string) => {
       await call('/api/me/topup', { body: { amount: Math.max(0, Math.round(amount)), context } });
       setTopup('sent');
@@ -312,7 +318,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     onEvent: (fn) => { listeners.current.add(fn); return () => { listeners.current.delete(fn); }; },
     sendTicket: async (t) => { await call('/api/tickets', { body: t }); },
     tickets: () => call<any[]>('/api/tickets'),
-  }), [status, error, me, config, banners, connected, table, notice, invites, lastResult, rejoinUntil, topup, call, emit, refreshMe]);
+  }), [status, error, me, config, banners, connected, table, notice, invites, lastResult, rejoinUntil, topup, topupResult, call, emit, refreshMe]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

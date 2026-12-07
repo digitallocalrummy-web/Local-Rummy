@@ -11,13 +11,14 @@ import { Crown } from './Decor';
 import { Pill } from './LobbyPanes';
 import { PlayerAvatar } from './PlayerAvatar';
 import { MODE_LABEL } from './TableSetup';
+import { RequestingNote } from './TopupAlert';
 
 /**
  * Admin invitation to a code table. Pops up over any screen except the splash, profile setup
  * and a running game, with a chime. Join takes the player straight to the table's lobby.
  */
 export function InvitePopup() {
-  const { invites, table, joinInvite, declineInvite, me, topup, requestTopup } = useSession();
+  const { invites, table, joinInvite, declineInvite, me, topup, requestTopup, topupResult } = useSession();
   const { sfx, tap } = useSettings();
   const path = usePathname();
   const { s } = useLayout();
@@ -27,7 +28,8 @@ export function InvitePopup() {
   const [err, setErr] = useState<{ id: number; text: string } | null>(null);
   const inv = invites[0];
   const seated = !!table && table.phase !== 'ended';
-  const show = !!inv && !seated && !!me?.profileDone && path !== '/' && path !== '/profile';
+  // the "Chips added" alert takes over while it is open
+  const show = !!inv && !seated && !topupResult && !!me?.profileDone && path !== '/' && path !== '/profile';
 
   // chime once per new invitation
   const seen = useRef(new Set<number>());
@@ -82,10 +84,9 @@ export function InvitePopup() {
             <Text style={{ fontFamily: fonts.ui, fontSize: z(11), color: '#B5BFD3' }}>{inv.joined.length} already joined</Text>
           </View>
         )}
-        {short ? (
-          <Text accessibilityLiveRegion="polite" style={{ fontFamily: fonts.uiBold, fontSize: z(12), lineHeight: z(17), color: topup === 'sent' ? colors.goldBright : topup === 'dismissed' ? colors.loss : '#F4C9C0', textAlign: 'center' }}>
-            {topup === 'sent' ? 'Top-up request sent. The organiser will add chips; you will get a notification, then you can join.'
-              : topup === 'dismissed' ? 'The organiser could not add chips right now. You can ask again.'
+        {short && topup === 'sent' ? <RequestingNote z={z} amount={need} /> : short ? (
+          <Text accessibilityLiveRegion="polite" style={{ fontFamily: fonts.uiBold, fontSize: z(12), lineHeight: z(17), color: topup === 'dismissed' ? colors.loss : '#F4C9C0', textAlign: 'center' }}>
+            {topup === 'dismissed' ? 'The organiser could not add chips right now. You can ask again.'
               : `You have ${formatChips(chips)} chips and need ${formatChips(need)} more to join. Tap TOP UP to ask the organiser for chips.`}
           </Text>
         ) : topup === 'done' ? (
@@ -95,7 +96,7 @@ export function InvitePopup() {
         <View style={{ flexDirection: 'row', gap: z(10), alignSelf: 'stretch', marginTop: z(4) }}>
           <Pill z={z} line h={42} label="Not now" onPress={() => { tap(); declineInvite(inv); }} style={{ flex: 1 }} fs={14} />
           {short
-            ? <Pill z={z} h={42} label={topup === 'sent' ? 'REQUEST SENT' : 'TOP UP'} busy={busy} disabled={topup === 'sent'} onPress={askTopup} style={{ flex: 1.4 }} />
+            ? <Pill z={z} h={42} label={topup === 'sent' ? 'REQUESTING…' : 'TOP UP'} busy={busy} disabled={topup === 'sent'} onPress={askTopup} style={{ flex: 1.4 }} />
             : <Pill z={z} h={42} label="JOIN TABLE" busy={busy} onPress={join} style={{ flex: 1.4 }} />}
         </View>
         {invites.length > 1 && <Text style={{ fontFamily: fonts.ui, fontSize: z(10), color: '#B5BFD3' }}>+{invites.length - 1} more invitation{invites.length > 2 ? 's' : ''}</Text>}

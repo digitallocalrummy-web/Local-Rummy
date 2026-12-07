@@ -125,7 +125,7 @@ export async function adminRoutes(app: FastifyInstance) {
         const chips = await moveChips(id, amount, amount > 0 ? 'admin_grant' : 'admin_remove', { note: reason, adminId: req.admin!.sub });
         await pushWallet(id);
         // chips added by hand also answer the player's open top-up request
-        if (amount > 0) await closeTopups(id, 'done', req.admin!.sub, chips);
+        if (amount > 0) await closeTopups(id, 'done', req.admin!.sub, chips, amount);
         return { chips };
       } catch (e) {
         if (e instanceof InsufficientChips) return reply.code(409).send({ error: 'The player does not have that many chips.' });
@@ -134,10 +134,10 @@ export async function adminRoutes(app: FastifyInstance) {
     });
 
     // ---------- top-up requests (players asking for chips) ----------
-    const closeTopups = async (playerId: string, status: 'done' | 'dismissed', adminId: string, chips?: number) => {
+    const closeTopups = async (playerId: string, status: 'done' | 'dismissed', adminId: string, chips?: number, amount?: number) => {
       const rows = await db.update(schema.topupRequests).set({ status, handledAt: new Date(), handledBy: adminId })
         .where(and(eq(schema.topupRequests.playerId, playerId), eq(schema.topupRequests.status, 'pending'))).returning({ id: schema.topupRequests.id });
-      if (rows.length) emitToPlayer(playerId, 'topup', { status, chips });
+      if (rows.length) emitToPlayer(playerId, 'topup', { status, chips, amount });
       return rows.length;
     };
     r.get('/api/admin/topups', async () => {
@@ -157,7 +157,7 @@ export async function adminRoutes(app: FastifyInstance) {
       if (b.data.amount > 50_000 && req.admin!.role !== 'super') return reply.code(403).send({ error: 'Changes over 50,000 chips need a super admin.' });
       const chips = await moveChips(row.playerId, b.data.amount, 'admin_grant', { note: `Top-up request${row.context ? ` · ${row.context}` : ''}`, adminId: req.admin!.sub });
       await pushWallet(row.playerId);
-      await closeTopups(row.playerId, 'done', req.admin!.sub, chips);
+      await closeTopups(row.playerId, 'done', req.admin!.sub, chips, b.data.amount);
       pushToPlayers([row.playerId], `${b.data.amount.toLocaleString('en-IN')} chips added`, 'Your top-up is ready. Tap to join your table.', { kind: 'topup' }).catch(() => {});
       return { ok: true, chips };
     });

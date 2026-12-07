@@ -5,6 +5,7 @@ import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import { InvitePopup } from '../components/InvitePopup';
 import { RejoinPopup } from '../components/RejoinPopup';
+import { TopupAlert } from '../components/TopupAlert';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -66,6 +67,8 @@ export default function RootLayout() {
           <InvitePopup />
           {/* app restarted mid-game: back to the table within the rejoin window */}
           <RejoinPopup />
+          {/* the organiser's answer to a chips TOP UP request */}
+          <TopupAlert />
           </SessionProvider>
         </SettingsProvider>
       </SafeAreaProvider>
