@@ -115,9 +115,10 @@ function PlayerPanel({ id, onDeleted }: { id: string; onDeleted: () => void }) {
   const refresh = () => { qc.invalidateQueries({ queryKey: ['player', id] }); qc.invalidateQueries({ queryKey: ['players'] }); };
   const block = useMutation({ mutationFn: (blocked: boolean) => api(`/api/admin/players/${id}/block`, { body: { blocked } }), onSuccess: refresh });
   const { admin } = useAuth();
+  const [ask, setAsk] = useState(false);
   const del = useMutation({
     mutationFn: () => api(`/api/admin/players/${id}/delete`, { body: {} }),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['players'] }); onDeleted(); },
+    onSuccess: () => { setAsk(false); qc.invalidateQueries({ queryKey: ['players'] }); onDeleted(); },
     onError: (e) => setMsg({ tone: 'bad', text: (e as Error).message }),
   });
   const chips = useMutation({
@@ -160,10 +161,31 @@ function PlayerPanel({ id, onDeleted }: { id: string; onDeleted: () => void }) {
         <div className="flex flex-col gap-2 border-t border-line pt-4">
           <Label>Delete player</Label>
           <span className="text-xs text-mute">Removes this account with its chips, games and chip history. This cannot be undone. If they open the app again they start as a new player; use Block to keep them out.</span>
-          <Button variant="danger" disabled={del.isPending}
-            onClick={() => { if (confirm(`Delete ${d.name} (${d.code})?\n\nTheir account, ${fmt(d.chips)} chips, games and chip history will be removed. This cannot be undone.`)) del.mutate(); }}>
-            {del.isPending ? 'Deleting…' : 'Delete player'}
-          </Button>
+          <Button variant="danger" disabled={del.isPending} onClick={() => setAsk(true)}>Delete player</Button>
+        </div>
+      )}
+      {ask && (
+        // our own confirmation, instead of the browser's plain box
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4" onClick={(e) => { if (e.target === e.currentTarget && !del.isPending) setAsk(false); }}>
+          <div role="alertdialog" aria-modal="true" aria-labelledby="del-title" aria-describedby="del-desc"
+            className="flex w-full max-w-[420px] flex-col gap-4 rounded-2xl border border-bad/50 bg-panel p-6 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-bad/15 text-bad" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M19 6l-1 14H6L5 6" /><path d="M10 11v6M14 11v6" /></svg>
+              </div>
+              <h2 id="del-title" className="m-0 text-lg font-extrabold">Delete this player?</h2>
+            </div>
+            <div className="flex items-center gap-3 rounded-xl bg-raised p-3">
+              <Avatar name={d.name} color={d.color} emoji={d.avatar} photo={d.photoUrl} size={40} />
+              <div className="min-w-0"><b className="block truncate">{d.name}</b><span className="text-xs text-mute">{d.code} · {fmt(d.chips)} chips · {d.gamesPlayed} games</span></div>
+            </div>
+            <p id="del-desc" className="m-0 text-sm text-mute">Their account, chips, games and chip history will be removed. <b className="text-text">This cannot be undone.</b></p>
+            {msg?.tone === 'bad' && <Toast tone="bad">{msg.text}</Toast>}
+            <div className="flex gap-2">
+              <Button className="flex-1" autoFocus disabled={del.isPending} onClick={() => setAsk(false)}>Cancel</Button>
+              <Button variant="danger" className="flex-1 !border-badbg !bg-badbg !text-white" disabled={del.isPending} onClick={() => del.mutate()}>{del.isPending ? 'Deleting…' : 'Yes, delete'}</Button>
+            </div>
+          </div>
         </div>
       )}
     </aside>
