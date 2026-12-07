@@ -7,6 +7,7 @@ import { requirePlayer, signPlayer } from '../auth';
 import { getConfig, publicConfig } from '../config';
 import { db, schema } from '../db';
 import { moveChips } from '../wallet';
+import { upcomingFor } from '../game/manager';
 
 const COLORS = ['#1F6B4A', '#8C3B2E', '#3B5E8C', '#5C3B7A', '#2E6E8C', '#8C6A2E', '#7A3B5C', '#4A7A3B', '#8C2E4A', '#3B4A8C'];
 
@@ -137,6 +138,12 @@ export async function playerRoutes(app: FastifyInstance) {
     });
 
     /** Free top-up once a day when a player runs out of chips. */
+    // scheduled games this player is invited to (home screen "Upcoming" card)
+    auth.get('/api/me/upcoming', async (req) => {
+      const p = await db.query.players.findFirst({ where: eq(schema.players.id, req.player!.sub), columns: { code: true } });
+      return { games: p ? await upcomingFor(p.code) : [] };
+    });
+
     // TOP UP: the player asks the admin for chips (e.g. not enough for a table). One open request per player.
     auth.post('/api/me/topup', async (req, reply) => {
       const b = z.object({ amount: z.number().int().min(0).max(10_000_000).default(0), context: z.string().trim().max(120).optional() }).safeParse(req.body ?? {});

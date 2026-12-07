@@ -7,7 +7,7 @@ import { requireAdmin, signAdmin } from '../auth';
 import { configSchema, getConfig, getConfigMeta, saveConfig } from '../config';
 import { db, schema } from '../db';
 import { photoPath } from './player';
-import { cancelCodeTable, cancelTable, codeTableLive, emitToPlayer, isOnline, kickPlayer, liveTables, messageTable, newTableCode, onlineCount, onlinePlayerIds, openCodeTable, playerWhere, pushWallet, removeFromCodeTable, renotifyCodeTable, skipTurn, startCodeTable } from '../game/manager';
+import { cancelCodeTable, cancelTable, codeTableLive, emitToPlayer, notifyScheduled, isOnline, kickPlayer, liveTables, messageTable, newTableCode, onlineCount, onlinePlayerIds, openCodeTable, playerWhere, pushWallet, removeFromCodeTable, renotifyCodeTable, skipTurn, startCodeTable } from '../game/manager';
 import { pushToPlayers, sendPush } from '../push';
 import { InsufficientChips, moveChips } from '../wallet';
 import { bonusState, istDay } from './player';
@@ -227,7 +227,7 @@ export async function adminRoutes(app: FastifyInstance) {
 
     r.get('/api/admin/code-tables', async (req) => {
       const q = req.query as { status?: string };
-      const where = q.status === 'active' ? inArray(schema.codeTables.status, ['open', 'playing'])
+      const where = q.status === 'active' ? inArray(schema.codeTables.status, ['open', 'playing', 'scheduled'])
         : q.status === 'ended' ? inArray(schema.codeTables.status, ['finished', 'cancelled', 'expired']) : undefined;
       const rows = await db.select().from(schema.codeTables).where(where).orderBy(desc(schema.codeTables.createdAt)).limit(200);
       return { rows: rows.map(codeView) };
@@ -254,7 +254,12 @@ export async function adminRoutes(app: FastifyInstance) {
       const invited = t ? t.invitees.map((i) => ({
         playerId: i.playerId, code: i.code, name: i.name, avatar: i.avatar, photoUrl: i.photo,
         state: t.seatOf(i.playerId) ? 'joined' : i.declined ? 'declined' : isOnline(i.playerId) ? 'online' : 'offline',
-      })) : [];
+      })) : row.status === 'scheduled' && row.allow.length
+        ? (await db.query.players.findMany({ where: inArray(schema.players.code, row.allow) })).map((p) => ({
+          playerId: p.id, code: p.code, name: p.name, avatar: p.avatar, photoUrl: photoPath(p), chips: p.chips,
+          state: p.chips < row.entry ? 'short' : 'scheduled',
+        }))
+        : [];
       return { ...codeView(row), createdByName: creator?.name ?? null, joined, invited, table: t && t.phase !== 'waiting' ? t.adminView() : null };
     });
 
@@ -273,11 +278,13 @@ export async function adminRoutes(app: FastifyInstance) {
         feePercent: z.number().int().min(0).max(50).optional(),
         expiresInMinutes: z.number().int().min(5).max(7 * 24 * 60).optional(),
         expiresAt: z.string().datetime({ offset: true }).optional(),
+        /** Scheduled game: when the table opens. Left out = open now. */
+        startsAt: z.string().datetime({ offset: true }).optional(),
       }).safeParse(req.body);
       if (!body.success) {
         // say which detail is wrong, so it can be fixed
         const i = body.error.issues[0];
-        const field = ({ players: 'Players', entry: 'Entry', allow: 'Player IDs', expiresInMinutes: 'Code expires after', expiresAt: 'Expiry time', title: 'Table name', mode: 'Game', jokerMode: 'Joker', games: 'Games', feePercent: 'Game fee' } as Record<string, string>)[String(i?.path[0])] ?? String(i?.path.join('.') || 'details');
+        const field = ({ players: 'Players', entry: 'Entry', allow: 'Player IDs', expiresInMinutes: 'Code expires after', expiresAt: 'Expiry time', title: 'Table name', mode: 'Game', jokerMode: 'Joker', games: 'Games', feePercent: 'Game fee', startsAt: 'Start time' } as Record<string, string>)[String(i?.path[0])] ?? String(i?.path.join('.') || 'details');
         req.log.warn({ issues: body.error.issues, body: req.body }, 'code table rejected');
         return reply.code(400).send({ error: `Check the table details: ${field} – ${i?.message ?? 'not valid'}.` });
       }
@@ -295,14 +302,21 @@ export async function adminRoutes(app: FastifyInstance) {
         if (allow.length < 2) return reply.code(400).send({ error: 'Invite at least 2 players, or leave the list empty for anyone with the code.' });
         if (allow.length > b.players) return reply.code(400).send({ error: `You invited ${allow.length} players but the table has ${b.players} seats.` });
       }
-      const expiresAt = b.expiresAt ? new Date(b.expiresAt) : new Date(Date.now() + (b.expiresInMinutes ?? 60) * 60_000);
-      if (expiresAt.getTime() < Date.now() + 60_000) return reply.code(400).send({ error: 'Choose an expiry time in the future.' });
-      if (expiresAt.getTime() > Date.now() + 7 * 24 * 3600_000) return reply.code(400).send({ error: 'Codes can last at most 7 days.' });
+      // scheduled: the table opens at startsAt; the code then lasts the chosen time from that moment
+      const startsAt = b.startsAt ? new Date(b.startsAt) : null;
+      if (startsAt && startsAt.getTime() < Date.now() + 60_000) return reply.code(400).send({ error: 'Choose a start time at least 1 minute from now.' });
+      if (startsAt && startsAt.getTime() > Date.now() + 7 * 24 * 3600_000) return reply.code(400).send({ error: 'Games can be scheduled up to 7 days ahead.' });
+      const from = startsAt?.getTime() ?? Date.now();
+      const expiresAt = b.expiresAt ? new Date(b.expiresAt) : new Date(from + (b.expiresInMinutes ?? 60) * 60_000);
+      if (expiresAt.getTime() < from + 60_000) return reply.code(400).send({ error: startsAt ? 'The code must stay open after the start time.' : 'Choose an expiry time in the future.' });
+      if (expiresAt.getTime() > from + 7 * 24 * 3600_000) return reply.code(400).send({ error: 'Codes can last at most 7 days.' });
       const [row] = await db.insert(schema.codeTables).values({
         code: newTableCode(), title: b.title || null, mode: b.mode, players: b.players, entry: b.entry,
         allow, autoStart: b.autoStart, jokerMode: b.jokerMode, games: b.games, feePercent: b.feePercent ?? getConfig().feePercent ?? 0, expiresAt, createdBy: req.admin!.sub,
+        ...(startsAt ? { startsAt, status: 'scheduled' as const } : {}),
       }).returning();
-      openCodeTable(row, true); // invited players get the invitation in the app right away
+      if (startsAt) await notifyScheduled(row); // opens later, by the scheduler
+      else openCodeTable(row, true); // invited players get the invitation in the app right away
       return codeView(row);
     });
 

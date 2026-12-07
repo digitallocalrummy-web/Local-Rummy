@@ -41,6 +41,8 @@ export interface Invite {
   id: number; code: string; title: string | null; mode: ModeId; players: number; entry: number; expiresAt: string;
   joined: { name: string; avatar: string | null; photo: string | null }[];
 }
+/** A game the organiser scheduled for this player (opens at startsAt). */
+export interface Upcoming { id: number; title: string | null; mode: ModeId; players: number; entry: number; games: number; startsAt: string }
 export interface Banner { id: number; title: string; subtitle: string; color: string; target: string }
 
 export interface SeatView {
@@ -105,6 +107,8 @@ interface SessionValue {
   requestTopup: (amount: number, context?: string) => Promise<void>;
   /** The admin's answer to a top-up request, shown as an alert until the player closes it. */
   topupResult: { status: 'done' | 'dismissed'; amount: number; chips: number } | null;
+  /** Scheduled games this player is invited to, soonest first. */
+  upcoming: Upcoming[];
   clearTopupResult: () => void;
   retry: () => void;
   refreshMe: () => Promise<void>;
@@ -162,6 +166,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [rejoinUntil, setRejoinUntil] = useState<number | null>(null);
   const [topup, setTopup] = useState<SessionValue['topup']>('idle');
   const [topupResult, setTopupResult] = useState<SessionValue['topupResult']>(null);
+  const [upcoming, setUpcoming] = useState<Upcoming[]>([]);
   const token = useRef<string | null>(null);
   const socket = useRef<Socket | null>(null);
   const listeners = useRef(new Set<(e: TableEvent) => void>());
@@ -246,9 +251,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const refreshMe = useCallback(async () => { setMe(await call<Me>('/api/me')); }, [call]);
 
+  const meId = me?.id ?? null, profileDone = !!me?.profileDone;
+  // scheduled games: refresh every minute and whenever an invitation arrives (a scheduled game opening sends one)
+  const inviteCount = invites.length;
+  useEffect(() => {
+    if (!meId || !profileDone) return;
+    let alive = true;
+    const load = () => call<{ games: Upcoming[] }>('/api/me/upcoming').then((r) => { if (alive) setUpcoming(r.games); }).catch(() => {});
+    load();
+    const t = setInterval(load, 60_000);
+    return () => { alive = false; clearInterval(t); };
+  }, [meId, profileDone, inviteCount, call]);
+
   // phone notifications (invitations, admin messages): register once per account after setup
   const pushFor = useRef<string | null>(null);
-  const meId = me?.id ?? null, profileDone = !!me?.profileDone;
   useEffect(() => {
     if (!meId || !profileDone || pushFor.current === meId) return;
     pushFor.current = meId;
@@ -256,7 +272,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [meId, profileDone, call]);
 
   const value = useMemo<SessionValue>(() => ({
-    status, error, me, config, banners, connected, table, notice, invites, lastResult, rejoinUntil, topup, topupResult,
+    status, error, me, config, banners, connected, table, notice, invites, lastResult, rejoinUntil, topup, topupResult, upcoming,
     retry: () => setAttempt((a) => a + 1),
     refreshMe,
     claimBonus: async () => {
@@ -318,7 +334,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     onEvent: (fn) => { listeners.current.add(fn); return () => { listeners.current.delete(fn); }; },
     sendTicket: async (t) => { await call('/api/tickets', { body: t }); },
     tickets: () => call<any[]>('/api/tickets'),
-  }), [status, error, me, config, banners, connected, table, notice, invites, lastResult, rejoinUntil, topup, topupResult, call, emit, refreshMe]);
+  }), [status, error, me, config, banners, connected, table, notice, invites, lastResult, rejoinUntil, topup, topupResult, upcoming, call, emit, refreshMe]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

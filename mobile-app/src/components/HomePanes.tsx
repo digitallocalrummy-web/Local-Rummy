@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { KeyRound, Mail, Pencil } from 'lucide-react-native';
+import { Clock, KeyRound, Mail, Pencil } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { ScrollView, Text, TextInput, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
@@ -19,8 +19,17 @@ const GOLD3 = '#C9A24A';
 
 // ---------------------------------------------------------------- play with code
 
+/** "Today 8:00 pm", "Tomorrow 7:30 pm" or "Fri 12 Dec, 9:00 pm". */
+function startLabel(iso: string) {
+  const t = new Date(iso), now = new Date();
+  const time = t.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+  if (t.toDateString() === now.toDateString()) return `Today ${time}`;
+  if (t.toDateString() === new Date(now.getTime() + 86_400_000).toDateString()) return `Tomorrow ${time}`;
+  return `${t.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}, ${time}`;
+}
+
 export function CodePane({ z }: { z: Z }) {
-  const { joinPrivate, joinInvite, invites, me, topup, requestTopup, topupResult } = useSession();
+  const { joinPrivate, joinInvite, invites, me, topup, requestTopup, topupResult, upcoming } = useSession();
   const [topBusy, setTopBusy] = useState(false);
   const { tap } = useSettings();
   const [code, setCode] = useState('');
@@ -88,8 +97,25 @@ export function CodePane({ z }: { z: Z }) {
           <Mail size={z(15)} color={colors.gold} />
           <Lbl z={z}>YOUR INVITATIONS</Lbl>
         </View>
-        {invites.length ? (
+        {invites.length || upcoming.length ? (
           <ScrollView contentContainerStyle={{ gap: z(8) }} showsVerticalScrollIndicator={false}>
+            {upcoming.map((g, i) => (
+              // a scheduled game: it opens at its time, and the invitation then appears here
+              <Animated.View key={`up-${g.id}`} entering={FadeInDown.delay(i * 60)} accessibilityLabel={`Upcoming game ${startLabel(g.startsAt)}`}
+                style={{ borderRadius: z(12), borderWidth: 1, borderColor: 'rgba(240,184,120,0.5)', backgroundColor: 'rgba(240,184,120,0.08)', padding: z(10), gap: z(4) }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: z(6) }}>
+                  <Clock size={z(13)} color="#F0B878" />
+                  <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(10), letterSpacing: z(1.2), color: '#F0B878' }}>UPCOMING · {startLabel(g.startsAt).toUpperCase()}</Text>
+                </View>
+                <Text numberOfLines={1} style={{ fontFamily: fonts.uiHeavy, fontSize: z(13), color: '#fff' }}>{g.title || 'Scheduled game'}</Text>
+                <Text style={{ fontFamily: fonts.uiBold, fontSize: z(10.5), color: MUTEB }}>
+                  {MODE_LABEL[g.mode]} · {g.players} players · {g.entry ? `${formatChips(g.entry)} chips` : 'free'}{g.games > 1 ? ` · best of ${g.games}` : ''}
+                </Text>
+                <Text style={{ fontFamily: fonts.ui, fontSize: z(10), color: (me?.chips ?? 0) < g.entry ? '#F4C9C0' : '#CFE3D6' }}>
+                  {(me?.chips ?? 0) < g.entry ? `You need ${formatChips(g.entry - (me?.chips ?? 0))} more chips. Use TOP UP when the table opens.` : 'The table opens at this time. You will get a reminder 10 minutes before.'}
+                </Text>
+              </Animated.View>
+            ))}
             {invites.map((inv, i) => (
               <Animated.View key={inv.id} entering={FadeInDown.delay(i * 60)}
                 style={{ borderRadius: z(12), borderWidth: 1, borderColor: 'rgba(232,198,106,0.45)', backgroundColor: 'rgba(232,198,106,0.08)', padding: z(10), gap: z(6) }}>

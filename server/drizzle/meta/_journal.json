@@ -57,6 +57,13 @@
       "when": 1796627166386,
       "tag": "0007_topups",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796630988411,
+      "tag": "0008_scheduled",
+      "breakpoints": true
     }
   ]
 }

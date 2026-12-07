@@ -3,7 +3,7 @@ import { buildApp } from './app';
 import { loadConfig } from './config';
 import { closeDb } from './db';
 import { env } from './env';
-import { attachSockets, refundOrphanedEntries, restoreCodeTables } from './game/manager';
+import { attachSockets, refundOrphanedEntries, restoreCodeTables, startScheduler } from './game/manager';
 import { runMigrations } from './migrate';
 
 async function main() {
@@ -11,6 +11,7 @@ async function main() {
   await loadConfig();
   await refundOrphanedEntries();
   await restoreCodeTables();
+  startScheduler(); // scheduled games: reminders and opening on time
   const app = await buildApp();
   const io = new Server(app.server, { cors: { origin: true }, pingInterval: 10_000, pingTimeout: 8_000 });
   attachSockets(io);

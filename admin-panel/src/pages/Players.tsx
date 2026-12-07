@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { ago, api, fmt, MODE_NAMES, signed } from '../api';
+import { useNavigate } from 'react-router';
 import { useAuth, useCanEdit } from '../auth';
+import { CreateDialog } from './CodeTables';
 import { PageHeader } from '../components/Shell';
 import { Avatar, Button, Card, Chips, Empty, Field, Label, Pill, Table, Toast, cx, inputCls } from '../components/ui';
 
@@ -15,11 +17,30 @@ export default function Players() {
   // the player whose details are open (a side panel on desktop, full screen on phones)
   const [sel, setSel] = useState<string | null>(null);
   const open = (id: string) => setSel(id);
+  // ticked players for a scheduled game (kept across pages and searches)
+  const canEdit = useCanEdit();
+  const nav = useNavigate();
+  const qc = useQueryClient();
+  const [ticked, setTicked] = useState<Map<string, any>>(new Map());
+  const [scheduling, setScheduling] = useState(false);
+  const MAX = 6;
+  const toggle = (u: any) => setTicked((m) => {
+    const n = new Map(m);
+    if (n.has(u.id)) n.delete(u.id); else if (n.size < MAX) n.set(u.id, u);
+    return n;
+  });
   useEffect(() => { const t = setTimeout(() => { setSearch(q); setPage(1); }, 300); return () => clearTimeout(t); }, [q]);
   const list = useQuery({ queryKey: ['players', filter, search, page], queryFn: () => api(`/api/admin/players?filter=${filter}&page=${page}&q=${encodeURIComponent(search)}`) });
   const rows: any[] = list.data?.rows ?? [];
   const selected = sel;
   const pages = Math.max(1, Math.ceil((list.data?.total ?? 0) / 25));
+  const pageAll = rows.length > 0 && rows.every((u) => ticked.has(u.id));
+  const tickPage = () => setTicked((m) => {
+    const n = new Map(m);
+    if (pageAll) rows.forEach((u) => n.delete(u.id));
+    else for (const u of rows) { if (n.size >= MAX) break; if (u.status !== 'blocked') n.set(u.id, u); }
+    return n;
+  });
   const exportCsv = () => {
     const head = 'Player ID,Name,Level,Chips,Games,Win rate,Status,Last active';
     const body = rows.map((r) => [r.code, `"${r.name}"`, r.level, r.chips, r.gamesPlayed, r.winRate + '%', r.status, new Date(r.lastActiveAt).toISOString()].join(','));
@@ -42,8 +63,9 @@ export default function Players() {
         <Card className="min-w-0 flex-1 !p-2">
           <ul className="m-0 flex list-none flex-col gap-1.5 p-0 md:hidden">
             {rows.map((u) => (
-              <li key={u.id}>
-                <button onClick={() => open(u.id)} className={cx('flex w-full cursor-pointer items-center gap-3 rounded-xl border p-3 text-left text-text', u.id === selected ? 'border-gold/45 bg-raised' : 'border-transparent bg-transparent')}>
+              <li key={u.id} className="flex items-center gap-1">
+                {canEdit && <input type="checkbox" aria-label={`Select ${u.name}`} checked={ticked.has(u.id)} disabled={!ticked.has(u.id) && ticked.size >= MAX} onChange={() => toggle(u)} className="h-5 w-5 flex-none cursor-pointer accent-[#C9A54A]" />}
+                <button onClick={() => open(u.id)} className={cx('flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-xl border p-3 text-left text-text', u.id === selected ? 'border-gold/45 bg-raised' : 'border-transparent bg-transparent')}>
                   <Avatar name={u.name} color={u.color} emoji={u.avatar} photo={u.photoUrl} size={38} />
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <b className="truncate text-sm">{u.name}</b>
@@ -59,9 +81,10 @@ export default function Players() {
             {!rows.length && <Empty>{list.isLoading ? 'Loading…' : 'No players match.'}</Empty>}
           </ul>
           <div className="hidden md:block">
-          <Table head={['Player', 'Player ID', 'Level', 'Chips', 'Games', 'Win rate', 'Last active', 'Status']} empty={!rows.length && <Empty>{list.isLoading ? 'Loading…' : 'No players match.'}</Empty>}>
+          <Table head={[...(canEdit ? [<input key="all" type="checkbox" aria-label="Select all players on this page" checked={pageAll} onChange={tickPage} className="h-4 w-4 cursor-pointer accent-[#C9A54A]" />] : []), 'Player', 'Player ID', 'Level', 'Chips', 'Games', 'Win rate', 'Last active', 'Status']} empty={!rows.length && <Empty>{list.isLoading ? 'Loading…' : 'No players match.'}</Empty>}>
             {rows.map((u) => (
               <tr key={u.id} onClick={() => open(u.id)} title={`Open ${u.name}`} className={cx('cursor-pointer hover:[&_td]:bg-raised', u.id === selected && '[&_td]:bg-gold/7')}>
+                {canEdit && <td onClick={(e) => e.stopPropagation()} className="w-10"><input type="checkbox" aria-label={`Select ${u.name}`} checked={ticked.has(u.id)} disabled={!ticked.has(u.id) && ticked.size >= MAX} onChange={() => toggle(u)} className="h-4 w-4 cursor-pointer accent-[#C9A54A]" /></td>}
                 <td><button onClick={(e) => { e.stopPropagation(); open(u.id); }} aria-label={`Open ${u.name}`} className="flex cursor-pointer items-center gap-2.5 border-0 bg-transparent p-0 text-left text-[13px] font-bold text-text hover:text-gold2"><Avatar name={u.name} color={u.color} emoji={u.avatar} photo={u.photoUrl} />{u.name}</button></td>
                 <td className="text-mute">{u.code}</td><td>{u.level}</td><td className="font-bold text-gold2">{fmt(u.chips)}</td><td>{u.gamesPlayed}</td><td>{u.winRate}%</td><td className="text-mute">{ago(u.lastActiveAt)}</td>
                 <td>{u.status === 'blocked' ? <Pill tone="bad">Blocked</Pill> : u.isNew ? <Pill tone="info">New</Pill> : <Pill tone="ok">Active</Pill>}</td>
@@ -76,6 +99,19 @@ export default function Players() {
         </Card>
         {selected && <PlayerDrawer id={selected} onClose={() => setSel(null)} />}
       </section>
+      {ticked.size > 0 && (
+        // selection bar: schedule a game for the ticked players
+        <div role="region" aria-label="Selected players" className="sticky bottom-20 z-30 flex flex-wrap items-center gap-3 rounded-2xl border border-gold/50 bg-panel p-3 shadow-2xl md:bottom-4">
+          <div className="flex -space-x-2">{[...ticked.values()].slice(0, 6).map((u) => <Avatar key={u.id} name={u.name} color={u.color} emoji={u.avatar} photo={u.photoUrl} size={30} ring />)}</div>
+          <span className="min-w-0 flex-1 text-sm"><b>{ticked.size} selected</b><span className="block truncate text-xs text-mute">{[...ticked.values()].map((u) => u.name).join(', ')}{ticked.size >= MAX ? ` · max ${MAX} per game` : ''}</span></span>
+          <Button onClick={() => setTicked(new Map())}>Clear</Button>
+          <Button variant="gold" disabled={ticked.size < 2} onClick={() => setScheduling(true)}>{ticked.size < 2 ? 'Tick 2 or more' : 'Schedule game'}</Button>
+        </div>
+      )}
+      {scheduling && (
+        <CreateDialog preset={[...ticked.values()]} schedule onClose={() => setScheduling(false)}
+          onCreated={() => { setScheduling(false); setTicked(new Map()); qc.invalidateQueries({ queryKey: ['code-tables'] }); nav('/code-tables'); }} />
+      )}
     </>
   );
 }

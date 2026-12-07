@@ -19,7 +19,7 @@
  *   wallet    { chips }
  *   config    public game settings, sent again whenever an admin publishes
  */
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { photoPath } from '../routes/player';
 import { randomInt } from 'node:crypto';
 import type { Server, Socket } from 'socket.io';
@@ -575,7 +575,12 @@ export async function removeFromCodeTable(id: number, playerId: string): Promise
 
 export async function cancelCodeTable(id: number): Promise<string | null> {
   const row = await db.query.codeTables.findFirst({ where: eq(schema.codeTables.id, id) });
-  if (!row || (row.status !== 'open' && row.status !== 'playing')) return 'This table has already ended.';
+  if (!row || (row.status !== 'open' && row.status !== 'playing' && row.status !== 'scheduled')) return 'This table has already ended.';
+  if (row.status === 'scheduled') {
+    await db.update(schema.codeTables).set({ status: 'cancelled', endedAt: new Date() }).where(eq(schema.codeTables.id, id));
+    pushToPlayers(await allowedIds(row), 'Game cancelled', `The ${istTime(row.startsAt!)} game (${gameLine(row)}) was cancelled by the organiser.`, { kind: 'scheduled' }).catch(() => {});
+    return null;
+  }
   const t = codeTableLive(id);
   clearTimeout(expiryTimers.get(id)); expiryTimers.delete(id);
   if (t?.phase === 'playing') { t.cancel(); return null; } // settle() writes the report and refunds
@@ -599,6 +604,62 @@ async function saveCodeReport(t: Table, r: TableResult, gameId: number) {
   clearTimeout(expiryTimers.get(t.codeTableId!)); expiryTimers.delete(t.codeTableId!);
   codeStarted.delete(t.codeTableId!);
   await db.update(schema.codeTables).set({ status: r.reason === 'cancelled' ? 'cancelled' : 'finished', endedAt: new Date(), report }).where(eq(schema.codeTables.id, t.codeTableId!));
+}
+
+// ---------- scheduled games ----------
+const modeName = (m: string) => ({ points: 'Points Rummy', pool: 'Pool Rummy', deals: 'Deals Rummy' } as Record<string, string>)[m] ?? 'Rummy';
+const istTime = (d: Date) => d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+/** One line about a game for notifications, e.g. "Pool Rummy · entry 500 chips · best of 3". */
+export function gameLine(row: CodeRow) {
+  return [row.title || modeName(row.mode), row.entry ? `entry ${row.entry.toLocaleString('en-IN')} chips` : 'free', (row.games ?? 1) > 1 ? `best of ${row.games}` : null].filter(Boolean).join(' · ');
+}
+async function allowedIds(row: CodeRow) {
+  if (!row.allow.length) return [];
+  const ps = await db.query.players.findMany({ where: inArray(schema.players.code, row.allow), columns: { id: true } });
+  return ps.map((p) => p.id);
+}
+/** Tells the invited players a game was scheduled (called when the admin creates it). */
+export async function notifyScheduled(row: CodeRow) {
+  pushToPlayers(await allowedIds(row), `Game scheduled: ${istTime(row.startsAt!)}`, `${gameLine(row)}. We will remind you 10 minutes before.`, { kind: 'scheduled', id: row.id }).catch(() => {});
+}
+
+let scheduler: ReturnType<typeof setInterval> | null = null;
+/** Every 20 s: send 10-minute reminders, and open scheduled games whose time has come. Survives restarts (it reads the database). */
+export function startScheduler() {
+  if (scheduler) return;
+  const tick = async () => {
+    const now = new Date();
+    // reminders
+    const soon = await db.query.codeTables.findMany({
+      where: and(eq(schema.codeTables.status, 'scheduled'), isNull(schema.codeTables.remindedAt), lte(schema.codeTables.startsAt, new Date(now.getTime() + 10 * 60_000)), gt(schema.codeTables.startsAt, now)),
+    });
+    for (const row of soon) {
+      const [claimed] = await db.update(schema.codeTables).set({ remindedAt: now }).where(and(eq(schema.codeTables.id, row.id), isNull(schema.codeTables.remindedAt))).returning({ id: schema.codeTables.id });
+      if (!claimed) continue;
+      const mins = Math.max(1, Math.round((row.startsAt!.getTime() - now.getTime()) / 60_000));
+      pushToPlayers(await allowedIds(row), `Your game starts in ${mins} min`, `${gameLine(row)}. Tap to open Local Rummy.`, { kind: 'scheduled', id: row.id }).catch(() => {});
+    }
+    // open the ones that are due
+    const due = await db.query.codeTables.findMany({ where: and(eq(schema.codeTables.status, 'scheduled'), lte(schema.codeTables.startsAt, now)) });
+    for (const row of due) {
+      const [opened] = await db.update(schema.codeTables).set({ status: 'open' }).where(and(eq(schema.codeTables.id, row.id), eq(schema.codeTables.status, 'scheduled'))).returning();
+      if (!opened) continue;
+      if (opened.expiresAt.getTime() <= Date.now()) { await db.update(schema.codeTables).set({ status: 'expired', endedAt: new Date() }).where(eq(schema.codeTables.id, row.id)); continue; }
+      openCodeTable(opened, true); // in-app invitation + "You're invited" notification
+      pushToPlayers(await allowedIds(opened), 'Your game is open now', `${gameLine(opened)}. Tap to join the table.`, { kind: 'invite', id: opened.id }).catch(() => {});
+    }
+  };
+  scheduler = setInterval(() => { tick().catch((e) => console.error('scheduler', e)); }, 20_000);
+  tick().catch((e) => console.error('scheduler', e));
+}
+
+/** Upcoming scheduled games a player is invited to (for the app's home screen). */
+export async function upcomingFor(playerCode: string) {
+  const rows = await db.query.codeTables.findMany({
+    where: and(eq(schema.codeTables.status, 'scheduled'), sql`${schema.codeTables.allow} @> ${JSON.stringify([playerCode])}::jsonb`),
+    orderBy: (c, { asc: a }) => [a(c.startsAt)], limit: 5,
+  });
+  return rows.map((r) => ({ id: r.id, title: r.title, mode: r.mode, players: r.players, entry: r.entry, games: r.games, startsAt: r.startsAt }));
 }
 
 /** On start-up: reopen code tables still waiting for players; close the rest. */

@@ -5,16 +5,27 @@ import { useCanEdit } from '../auth';
 import { PageHeader } from '../components/Shell';
 import { Avatar, Button, Card, Chips, Empty, Field, Label, Pill, SuitCard, Table, Toast, cx, inputCls } from '../components/ui';
 
-type Status = 'open' | 'playing' | 'finished' | 'cancelled' | 'expired';
+type Status = 'open' | 'playing' | 'finished' | 'cancelled' | 'expired' | 'scheduled';
 const STATUS: Record<Status, { label: string; tone: 'info' | 'ok' | 'gold' | 'mute' | 'bad' | 'warn' }> = {
   open: { label: 'Waiting for players', tone: 'info' },
   playing: { label: 'Playing', tone: 'ok' },
   finished: { label: 'Finished', tone: 'gold' },
   cancelled: { label: 'Cancelled', tone: 'bad' },
   expired: { label: 'Expired', tone: 'mute' },
+  scheduled: { label: 'Scheduled', tone: 'warn' },
 };
 const StatusPill = ({ s }: { s: Status }) => <Pill tone={STATUS[s].tone}>{STATUS[s].label}</Pill>;
 
+/** Start time of a scheduled game, e.g. "Today 8:00 pm" / "Tomorrow 7:30 pm" / "Fri 12 Dec, 9:00 pm". */
+export function startLabel(d: string | null) {
+  if (!d) return '—';
+  const t = new Date(d), now = new Date();
+  const day = (x: Date) => x.toDateString();
+  const time = t.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
+  if (day(t) === day(now)) return `Today ${time}`;
+  if (day(t) === day(new Date(now.getTime() + 86_400_000))) return `Tomorrow ${time}`;
+  return `${t.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}, ${time}`;
+}
 const when = (d: string | null) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—');
 function left(d: string) {
   const s = Math.round((new Date(d).getTime() - Date.now()) / 1000);
@@ -38,9 +49,10 @@ export default function CodeTables() {
   const list = useQuery({ queryKey: ['code-tables', f], queryFn: () => api(`/api/admin/code-tables?status=${f}`), refetchInterval: 3_000 });
   const rawRows: any[] = list.data?.rows ?? [];
   // tables in play first, then tables still waiting for players, then the rest; each with a heading
-  const groupOf = (x: any) => (x.status === 'playing' ? 0 : x.status === 'open' ? 1 : 2);
-  const rows = [...rawRows].sort((a, b) => groupOf(a) - groupOf(b));
-  const GROUP_NAMES = ['Playing now', 'Waiting for players', 'Finished, expired or cancelled'];
+  const groupOf = (x: any) => (x.status === 'playing' ? 0 : x.status === 'open' ? 1 : x.status === 'scheduled' ? 2 : 3);
+  // scheduled games: soonest first
+  const rows = [...rawRows].sort((a, b) => groupOf(a) - groupOf(b) || (groupOf(a) === 2 ? new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime() : 0));
+  const GROUP_NAMES = ['Playing now', 'Waiting for players', 'Scheduled', 'Finished, expired or cancelled'];
   const heading = (i: number) => (i === 0 || groupOf(rows[i]) !== groupOf(rows[i - 1]) ? `${GROUP_NAMES[groupOf(rows[i])]} · ${rows.filter((r) => groupOf(r) === groupOf(rows[i])).length}` : null);
   const selId = sel ?? rows[0]?.id ?? null;
   const pick = (id: number) => {
@@ -65,7 +77,7 @@ export default function CodeTables() {
                 <button onClick={() => pick(x.id)} className={cx('flex w-full cursor-pointer items-center gap-3 rounded-xl border p-3 text-left text-text', x.id === selId ? 'border-gold/45 bg-raised' : 'border-transparent bg-transparent')}>
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <b className="font-mono text-sm tracking-wider text-gold2">{x.displayCode}</b>
-                    <span className="truncate text-xs text-mute">{x.title ? `${x.title} · ` : ''}{MODE_NAMES[x.mode]} · {x.status === 'open' ? `${x.seated}/${x.players} joined` : `${x.players} players`}</span>
+                    <span className="truncate text-xs text-mute">{x.title ? `${x.title} · ` : ''}{MODE_NAMES[x.mode]} · {x.status === 'open' ? `${x.seated}/${x.players} joined` : x.status === 'scheduled' ? `starts ${startLabel(x.startsAt)}` : `${x.players} players`}</span>
                   </span>
                   <StatusPill s={x.status} />
                 </button>
@@ -90,7 +102,7 @@ export default function CodeTables() {
                   <td>{x.status === 'open' ? `${x.seated} / ${x.players} joined` : x.players}</td>
                   <td className="font-bold text-gold2">{x.entry ? fmt(x.entry) : 'Free'}</td>
                   <td className="text-mute">{x.allow.length ? `${x.allow.length} invited` : 'Anyone with code'}</td>
-                  <td className="text-mute">{x.status === 'open' || x.status === 'playing' ? (x.status === 'playing' ? 'Started' : left(x.expiresAt)) : when(x.endedAt)}</td>
+                  <td className="text-mute">{x.status === 'scheduled' ? <b className="text-text">Starts {startLabel(x.startsAt)}</b> : x.status === 'open' || x.status === 'playing' ? (x.status === 'playing' ? 'Started' : left(x.expiresAt)) : when(x.endedAt)}</td>
                   <td><StatusPill s={x.status} /></td>
                 </tr>
                 </Fragment>
@@ -276,6 +288,35 @@ function Detail({ id, canEdit }: { id: number; canEdit: boolean }) {
 
       {msg && <Toast tone={msg.tone}>{msg.text}</Toast>}
 
+      {/* scheduled: when it opens, who is invited, who is short of chips */}
+      {d.status === 'scheduled' && (
+        <>
+          <div className="rounded-xl border border-warn/40 bg-warn/10 p-3.5">
+            <Label>Starts</Label>
+            <b className="mt-0.5 block text-xl">{startLabel(d.startsAt)}</b>
+            <span className="text-xs text-mute">Players get a reminder 10 minutes before. At this time the table opens and everyone gets an invitation to join.</span>
+          </div>
+          {d.invited?.length > 0 && (
+            <>
+              <Label>Invited · {d.invited.length} players</Label>
+              <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+                {d.invited.map((i: any) => (
+                  <li key={i.playerId} className="flex items-center gap-2.5 rounded-xl bg-raised px-2.5 py-2">
+                    <Avatar name={i.name} color="#1F6B4A" emoji={i.avatar} photo={i.photoUrl} size={28} />
+                    <span className="min-w-0 flex-1"><b className="block truncate text-sm">{i.name}</b><span className="text-[11px] text-mute">{i.code} · {fmt(i.chips)} chips</span></span>
+                    {i.state === 'short' ? <Pill tone="bad">Needs {fmt(d.entry - i.chips)} more</Pill> : <Pill tone="ok">Has chips</Pill>}
+                  </li>
+                ))}
+              </ul>
+              {d.invited.some((i: any) => i.state === 'short') && <span className="text-xs text-mute">Players short of chips can tap TOP UP in the app, or add chips from Players.</span>}
+            </>
+          )}
+          {canEdit && (
+            <Button variant="danger" onClick={() => { if (confirm(`Cancel the game scheduled for ${startLabel(d.startsAt)}? Invited players get a notification.`)) act.mutate({ path: 'cancel' }); }}>Cancel scheduled game</Button>
+          )}
+        </>
+      )}
+
       {/* invited players and their answer */}
       {d.status === 'open' && d.invited?.length > 0 && (
         <>
@@ -402,7 +443,7 @@ function Detail({ id, canEdit }: { id: number; canEdit: boolean }) {
 
 const EXPIRY = [{ value: 15, label: '15 min' }, { value: 60, label: '1 hour' }, { value: 180, label: '3 hours' }, { value: 1440, label: '24 hours' }, { value: -1, label: 'Set time' }];
 
-function CreateDialog({ onClose, onCreated, preset }: { onClose: () => void; onCreated: (row: any) => void; preset: any[] }) {
+export function CreateDialog({ onClose, onCreated, preset, schedule = false }: { onClose: () => void; onCreated: (row: any) => void; preset: any[]; schedule?: boolean }) {
   const cfg = useQuery({ queryKey: ['config'], queryFn: () => api('/api/admin/config') });
   const modes = cfg.data?.config?.modes ?? cfg.data?.modes;
   const enabled = (['points', 'pool', 'deals'] as const).filter((m) => modes?.[m]?.enabled);
@@ -421,6 +462,13 @@ function CreateDialog({ onClose, onCreated, preset }: { onClose: () => void; onC
   const [feeSet, setFee] = useState<number | null>(null);
   const fee = feeSet ?? cfg.data?.config?.feePercent ?? 0;
   const [title, setTitle] = useState('');
+  // when the table opens: now, or a scheduled date and time
+  const [later, setLater] = useState(schedule);
+  const [startAt, setStartAt] = useState(() => {
+    const d = new Date(Date.now() + 60 * 60_000); d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15, 0, 0);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  });
   const [err, setErr] = useState<string | null>(null);
   const dialog = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -438,6 +486,7 @@ function CreateDialog({ onClose, onCreated, preset }: { onClose: () => void; onC
         title: title.trim() || undefined, mode, players: Math.min(players, m?.maxPlayers ?? players), entry,
         allow: who === 'list' ? allow : [], autoStart: auto, jokerMode: joker, games, feePercent: entry ? fee : 0,
         ...(exp === -1 ? { expiresAt: at ? new Date(at).toISOString() : undefined } : { expiresInMinutes: exp }),
+        ...(later && startAt ? { startsAt: new Date(startAt).toISOString() } : {}),
       },
     }),
     onSuccess: onCreated,
@@ -447,6 +496,7 @@ function CreateDialog({ onClose, onCreated, preset }: { onClose: () => void; onC
     e.preventDefault(); setErr(null);
     if (who === 'list' && allow.length < 2) { setErr('Add at least 2 Player IDs, or choose “Anyone with the code”.'); return; }
     if (exp === -1 && !at) { setErr('Pick the date and time the code should expire.'); return; }
+    if (later && (!startAt || new Date(startAt).getTime() < Date.now() + 60_000)) { setErr('Pick a start time at least 1 minute from now.'); return; }
     create.mutate();
   };
 
@@ -454,7 +504,7 @@ function CreateDialog({ onClose, onCreated, preset }: { onClose: () => void; onC
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 sm:items-center" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="ct-title" className="w-full max-w-[560px] rounded-2xl border border-line bg-panel p-5 shadow-2xl">
         <div className="mb-3 flex items-center gap-3">
-          <h2 id="ct-title" className="m-0 flex-1 text-lg font-extrabold">Create code table</h2>
+          <h2 id="ct-title" className="m-0 flex-1 text-lg font-extrabold">{later ? 'Schedule a game' : 'Create code table'}</h2>
           <button onClick={onClose} aria-label="Close" className="h-9 w-9 cursor-pointer rounded-lg border-0 bg-transparent text-xl text-mute hover:bg-raised">×</button>
         </div>
         {!modes ? <p className="text-sm text-mute">Loading game settings…</p> : (
@@ -518,8 +568,9 @@ function CreateDialog({ onClose, onCreated, preset }: { onClose: () => void; onC
               {who === 'list' && preset.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   {preset.map((p) => (
-                    <span key={p.id} className="flex items-center gap-1.5 rounded-full bg-raised py-1 pr-2.5 pl-1 text-xs font-bold">
+                    <span key={p.id} className={cx('flex items-center gap-1.5 rounded-full py-1 pr-2.5 pl-1 text-xs font-bold', entry && p.chips != null && p.chips < entry ? 'bg-bad/15' : 'bg-raised')}>
                       <Avatar name={p.name} color={p.color} emoji={p.avatar} photo={p.photoUrl} size={22} />{p.name} <span className="font-mono text-[10px] text-gold2">{p.code}</span>
+                      {entry > 0 && p.chips != null && p.chips < entry && <span className="text-[10px] text-bad">· has {fmt(p.chips)}</span>}
                     </span>
                   ))}
                 </div>
@@ -530,7 +581,20 @@ function CreateDialog({ onClose, onCreated, preset }: { onClose: () => void; onC
                 </Field>
               )}
             </fieldset>
-            <div className="flex flex-col gap-1.5"><Label>Code expires after</Label>
+            {who === 'list' && entry > 0 && preset.some((p) => p.chips != null && p.chips < entry) && (
+              <Toast tone="bad">{preset.filter((p) => p.chips != null && p.chips < entry).map((p) => `${p.name} has ${fmt(p.chips)}`).join(', ')} — the entry is {fmt(entry)} chips. Add chips from Players, or they can tap TOP UP in the app.</Toast>
+            )}
+            <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
+              <legend className="mb-1.5 text-[11px] font-extrabold tracking-[1.4px] text-mute uppercase">When</legend>
+              <label className="flex cursor-pointer items-center gap-2 text-sm"><input type="radio" name="when" checked={!later} onChange={() => setLater(false)} /> Open the table now</label>
+              <label className="flex cursor-pointer items-center gap-2 text-sm"><input type="radio" name="when" checked={later} onChange={() => setLater(true)} /> Schedule for later</label>
+              {later && (
+                <Field label="Start date and time" id="ct-start" hint="Players get a notification now, a reminder 10 minutes before, and an invitation when the table opens.">
+                  <input id="ct-start" type="datetime-local" value={startAt} onChange={(e) => setStartAt(e.target.value)} className={cx(inputCls, 'max-w-[260px]')} />
+                </Field>
+              )}
+            </fieldset>
+            <div className="flex flex-col gap-1.5"><Label>{later ? 'Code stays open for (after the start time)' : 'Code expires after'}</Label>
               <Chips label="Code expires after" value={exp} onChange={setExp} options={EXPIRY} />
             </div>
             {exp === -1 && (
@@ -544,7 +608,7 @@ function CreateDialog({ onClose, onCreated, preset }: { onClose: () => void; onC
             {err && <Toast tone="bad">{err}</Toast>}
             <div className="flex justify-end gap-2">
               <Button type="button" onClick={onClose}>Cancel</Button>
-              <Button variant="gold" disabled={create.isPending || !enabled.length}>{create.isPending ? 'Creating…' : 'Create and get code'}</Button>
+              <Button variant="gold" disabled={create.isPending || !enabled.length}>{create.isPending ? 'Creating…' : later ? 'Schedule game' : 'Create and get code'}</Button>
             </div>
           </form>
         )}

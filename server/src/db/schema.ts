@@ -147,7 +147,7 @@ export const ticketMessages = pgTable('ticket_messages', {
  * Code tables: an admin creates a table and shares its code; players join with the code.
  * The live table exists while status is 'open' or 'playing'; the report is kept after it ends.
  */
-export const codeTableStatus = pgEnum('code_table_status', ['open', 'playing', 'finished', 'cancelled', 'expired']);
+export const codeTableStatus = pgEnum('code_table_status', ['open', 'playing', 'finished', 'cancelled', 'expired', 'scheduled']);
 
 export const codeTables = pgTable('code_tables', {
   id: serial('id').primaryKey(),
@@ -166,6 +166,9 @@ export const codeTables = pgTable('code_tables', {
   games: integer('games').notNull().default(1),
   /** Platform fee for this table, % of what the losers pay (null = the Game Setup default). */
   feePercent: integer('fee_percent'),
+  /** Scheduled game: when the table opens (status 'scheduled' until then), and when the 10-minute reminder went out. */
+  startsAt: timestamp('starts_at', { withTimezone: true }),
+  remindedAt: timestamp('reminded_at', { withTimezone: true }),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   status: codeTableStatus('status').notNull().default('open'),
   /** Id of the live table (T-…) while open or playing, and of the finished game. */
