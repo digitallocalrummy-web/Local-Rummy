@@ -123,6 +123,8 @@ export class Table {
   matchChips: number[] = [];
   /** Platform fee for this table (set by the admin when creating it); otherwise the Game Setup default. */
   feePercent: number | null = null;
+  /** Points tables with a point value: losers pay their points x this (the entry is 80 x this). */
+  pointValue: number | null = null;
   matchDeal = 1;
   matchWins: number[] = [];
   matchPoints: number[] = [];
@@ -575,6 +577,7 @@ export class Table {
       const points = match ? (won ? 0 : this.matchPoints[s.idx] ?? 0) : gamePoints;
       // losers pay the winner: their whole entry ('pot'), or a share by points ('points')
       const pay = !this.entry || reason === 'cancelled' || won ? 0
+        : this.pointValue && !this.pool && !this.deals ? Math.min(this.entry, Math.round((points * this.pointValue) / (match ? this.matchDeal : 1)))
         : (this.cfg.payout ?? 'pot') === 'pot' || this.pool || this.deals ? this.entry
         : Math.min(this.entry, Math.round((points * this.entry) / (80 * (match ? this.matchDeal : 1))));
       return { idx: s.idx, name: s.name, code: s.code, color: s.color, avatar: s.avatar ?? null, photo: s.photo ?? null, kind: s.kind, playerId: s.playerId, points, chips: -pay, won, status: s.status, melds, groups };
@@ -653,7 +656,7 @@ export class Table {
       autoStart: !this.holdStart,
       invitees: this.invitees.map((i) => ({ name: i.name, avatar: i.avatar, photo: i.photo, joined: !!this.seatOf(i.playerId), declined: !!i.declined })),
       host: this.hostId ? this.seats.findIndex((x) => x.playerId === this.hostId) : -1,
-      entry: this.entry,
+      entry: this.entry, pointValue: this.pointValue,
       phase: this.phase,
       you: forSeat,
       hand: me ? me.hand : [],
@@ -683,7 +686,7 @@ export class Table {
   adminView() {
     const stuck = this.phase === 'playing' && Date.now() - this.lastActionAt > 5 * 60_000;
     return {
-      id: this.id, mode: this.mode, size: this.size, entry: this.entry, phase: this.phase, privateCode: this.privateCode,
+      id: this.id, mode: this.mode, size: this.size, entry: this.entry, pointValue: this.pointValue, phase: this.phase, privateCode: this.privateCode,
       status: this.phase === 'waiting' ? 'waiting' : stuck ? 'stuck' : this.phase,
       seated: this.seats.length, humans: this.humans.length,
       startedAt: this.startedAt || null, createdAt: this.createdAt, lastActionAt: this.lastActionAt,

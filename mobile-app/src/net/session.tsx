@@ -39,10 +39,12 @@ export const photoUri = (path: string | null | undefined) => (path ? `${API_URL}
 /** An admin invitation to a code table. */
 export interface Invite {
   id: number; code: string; title: string | null; mode: ModeId; players: number; entry: number; expiresAt: string;
+  /** Points tables with a point value: chips per point (entry = 80 x this). */
+  pointValue?: number | null;
   joined: { name: string; avatar: string | null; photo: string | null }[];
 }
 /** A game the organiser scheduled for this player (opens at startsAt). */
-export interface Upcoming { id: number; title: string | null; mode: ModeId; players: number; entry: number; games: number; startsAt: string }
+export interface Upcoming { id: number; title: string | null; mode: ModeId; players: number; entry: number; pointValue?: number | null; games: number; startsAt: string }
 export interface Banner { id: number; title: string; subtitle: string; color: string; target: string }
 
 export interface SeatView {
@@ -59,6 +61,8 @@ export interface TableResult { winnerIdx: number | null; reason: string; seats: 
   pot?: number; fee?: number; feePercent?: number }
 export interface TableView {
   id: string; mode: ModeId; size: number; entry: number; phase: 'waiting' | 'playing' | 'ended'; you: number;
+  /** Points tables with a point value: chips per point; the entry is the min balance (80 x this). */
+  pointValue?: number | null;
   /** Play with Friends: the code to share, and which seat is the host (-1 for public tables). */
   privateCode: string | null; host: number;
   invitees?: { name: string; avatar: string | null; photo: string | null; joined: boolean; declined: boolean }[];

@@ -501,12 +501,12 @@ export default function GameScreen() {
   };
   // drop costs less before you have drawn your first card
   const dropPts = mySeat && (mySeat as { drawn?: number }).drawn ? 40 : 20;
-  const info = `${table.size === 1 ? 'SOLO' : `${table.size} PLAYERS`} · ${table.entry ? formatChips(table.entry) : 'FREE'}${table.jokerMode === 'closed' ? '\nCLOSED JOKER' : ''}`;
+  const info = `${table.size === 1 ? 'SOLO' : `${table.size} PLAYERS`} · ${table.pointValue ? `${table.pointValue}/POINT` : table.entry ? formatChips(table.entry) : 'FREE'}${table.jokerMode === 'closed' ? '\nCLOSED JOKER' : ''}`;
 
   return (
     <View style={{ flex: 1, backgroundColor: C.room }}>
       <ClassicTable st={st} />
-      <TopBar st={st} id={table.privateCode ? (table.official ? `LR-${table.privateCode}` : table.privateCode) : `#${table.id.slice(-8).toUpperCase()}`} mode={matchTitle} value={table.entry ? `Value: ${formatChips(table.entry)}` : 'Free table'} />
+      <TopBar st={st} id={table.privateCode ? (table.official ? `LR-${table.privateCode}` : table.privateCode) : `#${table.id.slice(-8).toUpperCase()}`} mode={matchTitle} value={table.pointValue ? `Point value ${table.pointValue} · Min ${formatChips(table.entry)}` : table.entry ? `Value: ${formatChips(table.entry)}` : 'Free table'} />
       <RoundBtn st={st} x={74} y={26} label="Menu: leave or drop" onPress={() => setLeaveOpen(true)}><Icons.Menu size={z(18)} color="#fff" /></RoundBtn>
       <RoundBtn st={st} x={114} y={26} label="Table info" onPress={() => flash(`${mode} · ${info.replace('\n', ' · ')}${table.wild ? ` · wild ${wildLabel}` : ''}`, 3500)}><Icons.FileText size={z(17)} color="#fff" /></RoundBtn>
       <RoundBtn st={st} x={886} y={26} label="Refresh the table" onPress={() => { tap(); refresh(); }}><Icons.RefreshCw size={z(17)} color="#fff" /></RoundBtn>
@@ -541,7 +541,7 @@ export default function GameScreen() {
       </>)}
       {historyOpen ? <DiscardHistory st={st} recent={table.recent ?? []} seats={table.seats} onClose={() => setHistoryOpen(false)} /> : null}
 
-      <BottomBar st={st} modeName={mk === 'pool' || mk === 'deals' ? `You ${scoreOf(table.you)}` : modeTitle} value={table.entry ? formatChips(table.entry) : 'Free'} chips={formatChips(me?.chips ?? 0)}
+      <BottomBar st={st} modeName={mk === 'pool' || mk === 'deals' ? `You ${scoreOf(table.you)}` : modeTitle} value={table.pointValue ? `${table.pointValue}/pt` : table.entry ? formatChips(table.entry) : 'Free'} chips={formatChips(me?.chips ?? 0)}
         score={myPoints == null || dealing || hand.length < 13 ? '–' : String(myPoints)}
         me={{ name: meName, initials: meCode, color: me?.color ?? '#1F6B4A', avatar: me?.avatar ?? null, photo: photoUri(me?.photoUrl), turnSeconds: myTurn && table.deadline && !dealing ? config?.turnSeconds ?? 30 : undefined }}
         dropLabel={table.entry ? `${dropPts} pts` : `${dropPts} pts`} canDrop={table.phase === 'playing' && !out && table.size > 1 && !dealing}
@@ -682,7 +682,7 @@ export default function GameScreen() {
       <AnimatedModal visible={leaveOpen} title={table.phase === 'playing' ? 'EXIT GAME?' : 'LEAVE TABLE?'} onClose={() => setLeaveOpen(false)} width={440}>
         <Text style={{ fontFamily: fonts.ui, fontSize: 13 * st.k, lineHeight: 19 * st.k, color: colors.text, marginBottom: 16 * st.k }}>
           {table.phase === 'playing' && table.match && mySeat?.status !== 'out' ? `You will be out of this deal and the rest of the ${table.match.kind === 'pool' ? 'Pool 101 game' : table.match.kind === 'deals' ? `Deals game (${table.match.of} deals)` : `match (best of ${table.match.of})`}${table.entry ? ' and lose your entry' : ''}.`
-            : table.phase === 'playing' && !out ? `Leaving now counts as a drop (${table.entry ? 'you pay the drop points' : 'free table'}).` : 'You can leave this table now.'}
+            : table.phase === 'playing' && !out ? `Leaving now counts as a drop (${table.pointValue ? `you pay ${dropPts} points × ${table.pointValue} = ${formatChips(Math.round(dropPts * table.pointValue))} chips` : table.entry ? 'you pay the drop points' : 'free table'}).` : 'You can leave this table now.'}
         </Text>
         <View style={{ flexDirection: 'row', gap: 12 * st.k }}>
           <GameButton s={st.k} variant="outline" label="Stay" style={{ flex: 1 }} onPress={() => setLeaveOpen(false)} />

@@ -452,6 +452,7 @@ export function openCodeTable(row: CodeRow, notify = false): Table {
   // Points: best of N (1–4); Deals: the number of deals (2–6); Pool 101 plays until one player is left
   t.matchOf = row.mode === 'pool' ? 1 : row.mode === 'deals' ? Math.min(6, Math.max(2, row.games ?? 2)) : Math.min(4, Math.max(1, row.games ?? 1));
   if (row.feePercent != null) t.feePercent = row.feePercent;
+  t.pointValue = row.mode === 'points' ? row.pointValue ?? null : null;
   tables.set(t.id, t);
   db.update(schema.codeTables).set({ tableCode: t.id }).where(eq(schema.codeTables.id, row.id)).catch(() => {});
   const ms = Math.min(row.expiresAt.getTime() - Date.now(), 2 ** 31 - 1);
@@ -487,14 +488,14 @@ export function playerWhere(playerId: string) {
 function invitePayload(t: Table, row: CodeRow) {
   codeRows.set(row.id, row);
   return {
-    id: row.id, code: `LR-${row.code}`, title: row.title, mode: row.mode, players: row.players, entry: row.entry,
+    id: row.id, code: `LR-${row.code}`, title: row.title, mode: row.mode, players: row.players, entry: row.entry, pointValue: row.pointValue ?? null,
     expiresAt: row.expiresAt, joined: t.humans.map((s) => ({ name: s.name, avatar: s.avatar ?? null, photo: s.photo ?? null })),
   };
 }
 
 /** Phone notification for an invitation, so players see it even with the app closed. */
 function pushInvite(t: Table, row: CodeRow, playerIds: string[]) {
-  const entry = row.entry ? `${row.entry.toLocaleString('en-IN')} chips entry` : 'free table';
+  const entry = row.pointValue ? `point value ${row.pointValue} · min ${row.entry.toLocaleString('en-IN')} chips` : row.entry ? `${row.entry.toLocaleString('en-IN')} chips entry` : 'free table';
   const games = (row.games ?? 1) > 1 ? ` · best of ${row.games}` : '';
   pushToPlayers(playerIds, row.title ? `You're invited: ${row.title}` : "You're invited to a Local Rummy table",
     `Table LR-${row.code} · ${entry}${games}. Tap to join.`, { kind: 'invite', id: row.id }).catch(() => {});
@@ -612,7 +613,7 @@ const modeName = (m: string) => ({ points: 'Points Rummy', pool: 'Pool Rummy', d
 const istTime = (d: Date) => d.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 /** One line about a game for notifications, e.g. "Pool Rummy · entry 500 chips · best of 3". */
 export function gameLine(row: CodeRow) {
-  return [row.title || modeName(row.mode), row.entry ? `entry ${row.entry.toLocaleString('en-IN')} chips` : 'free', (row.games ?? 1) > 1 ? `best of ${row.games}` : null].filter(Boolean).join(' · ');
+  return [row.title || modeName(row.mode), row.pointValue ? `point value ${row.pointValue} · min ${row.entry.toLocaleString('en-IN')} chips` : row.entry ? `entry ${row.entry.toLocaleString('en-IN')} chips` : 'free', (row.games ?? 1) > 1 ? `best of ${row.games}` : null].filter(Boolean).join(' · ');
 }
 async function allowedIds(row: CodeRow) {
   if (!row.allow.length) return [];
@@ -673,7 +674,7 @@ export async function upcomingFor(playerCode: string) {
     where: and(eq(schema.codeTables.status, 'scheduled'), sql`${schema.codeTables.allow} @> ${JSON.stringify([playerCode])}::jsonb`),
     orderBy: (c, { asc: a }) => [a(c.startsAt)], limit: 5,
   });
-  return rows.map((r) => ({ id: r.id, title: r.title, mode: r.mode, players: r.players, entry: r.entry, games: r.games, startsAt: r.startsAt }));
+  return rows.map((r) => ({ id: r.id, title: r.title, mode: r.mode, players: r.players, entry: r.entry, pointValue: r.pointValue ?? null, games: r.games, startsAt: r.startsAt }));
 }
 
 /** On start-up: reopen code tables still waiting for players; close the rest. */

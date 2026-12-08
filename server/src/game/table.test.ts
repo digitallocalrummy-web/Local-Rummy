@@ -258,3 +258,13 @@ test('Deals with no number set plays at least 2 deals', () => {
   assert.equal(t.matchOf, 2);
   t.dispose();
 });
+
+test('point value 0.5: losers pay their points x 0.5 (entry 40 = 80 points max)', () => {
+  const t = new Table('points', 4, 40, { ...defaultConfig, payout: 'pot' }, { onChange: () => {}, onEvent: () => {}, onEnd: () => {} });
+  t.pointValue = 0.5;
+  for (let i = 0; i < 4; i++) t.addHuman({ id: 'pv' + i, name: 'P' + i, code: 'P', color: '#123' }, 40);
+  t.seats[1].dropPoints = 30; t.seats[2].dropPoints = 20; t.seats[3].dropPoints = 80;
+  t.finish(0, 'declared');
+  assert.deepEqual(t.result!.seats.map((x) => x.chips), [65, -15, -10, -40]);
+  t.dispose();
+});

@@ -36,6 +36,8 @@ const GAME_CHOICES: Record<string, [number, string][]> = {
   points: [[1, '1 game'], [2, 'Best of 2 games'], [3, 'Best of 3 games'], [4, 'Best of 4 games']],
   deals: [[2, '2 deals'], [3, '3 deals'], [4, '4 deals'], [6, '6 deals']],
 };
+/** Point values for Points tables, like MasterRummy's slider; the min entry is 80 x the value. */
+export const POINT_VALUES = [0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 25, 50, 125];
 const when = (d: string | null) => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—');
 function left(d: string) {
   const s = Math.round((new Date(d).getTime() - Date.now()) / 1000);
@@ -110,7 +112,7 @@ export default function CodeTables() {
                   </td>
                   <td>{MODE_NAMES[x.mode]}<span className="block text-[11px] text-mute">{x.jokerMode === 'closed' ? 'Closed Joker' : 'Open Joker'}{formatLine(x.mode, x.games) ? ` · ${formatLine(x.mode, x.games)}` : ''}{x.entry && x.feePercent ? ` · fee ${x.feePercent}%` : ''}</span></td>
                   <td>{x.status === 'open' ? `${x.seated} / ${x.players} joined` : x.players}</td>
-                  <td className="font-bold text-gold2">{x.entry ? fmt(x.entry) : 'Free'}</td>
+                  <td className="font-bold text-gold2">{x.pointValue ? <>{x.pointValue}/pt<span className="block text-[11px] font-normal text-mute">min {fmt(x.entry)}</span></> : x.entry ? fmt(x.entry) : 'Free'}</td>
                   <td className="text-mute">{x.allow.length ? `${x.allow.length} invited` : 'Anyone with code'}</td>
                   <td className="text-mute">{x.status === 'scheduled' ? <b className="text-text">Starts {startLabel(x.startsAt)}</b> : x.status === 'open' || x.status === 'playing' ? (x.status === 'playing' ? 'Started' : left(x.expiresAt)) : when(x.endedAt)}</td>
                   <td><StatusPill s={x.status} /></td>
@@ -278,7 +280,7 @@ function Detail({ id, canEdit }: { id: number; canEdit: boolean }) {
         <div className="min-w-0 flex-1">
           <Label>Table code</Label>
           <b className="block font-mono text-[30px] leading-tight tracking-[0.14em] text-gold2">{d.displayCode}</b>
-          <span className="block text-xs text-mute">{d.title ? `${d.title} · ` : ''}{MODE_NAMES[d.mode]} · {d.jokerMode === 'closed' ? 'Closed Joker' : 'Open Joker'} · {formatLine(d.mode, d.games) ? `${formatLine(d.mode, d.games)} · ` : ''}{d.players} players · {d.entry ? `entry ${fmt(d.entry)} chips · game fee ${d.feePercent ?? 0}%` : 'free'}</span>
+          <span className="block text-xs text-mute">{d.title ? `${d.title} · ` : ''}{MODE_NAMES[d.mode]} · {d.jokerMode === 'closed' ? 'Closed Joker' : 'Open Joker'} · {formatLine(d.mode, d.games) ? `${formatLine(d.mode, d.games)} · ` : ''}{d.players} players · {d.pointValue ? `point value ${d.pointValue} · min entry ${fmt(d.entry)} chips · game fee ${d.feePercent ?? 0}%` : d.entry ? `entry ${fmt(d.entry)} chips · game fee ${d.feePercent ?? 0}%` : 'free'}</span>
         </div>
         <StatusPill s={d.status} />
       </div>
@@ -475,7 +477,11 @@ export function CreateDialog({ onClose, onCreated, preset, schedule = false, edi
   // seats for this game: at least 2 (a table needs two players)
   const maxSeats = Math.max(2, m?.maxPlayers ?? 10);
   const [players, setPlayers] = useState(edit?.players ?? Math.max(2, preset.length || 4));
-  const [entry, setEntry] = useState<number>(edit?.entry ?? 0);
+  const [entryPicked, setEntry] = useState<number>(edit?.entry ?? 0);
+  // Points: a point value (chips per point) instead of a fixed entry; 0 = free table
+  const [pv, setPv] = useState<number>(edit ? edit.pointValue ?? (edit.mode === 'points' && !edit.entry ? 0 : 0) : 0.5);
+  const usesPv = mode === 'points';
+  const entry = usesPv ? Math.round(80 * pv) : entryPicked;
   const [who, setWho] = useState<'anyone' | 'list'>(edit ? (edit.allow.length ? 'list' : 'anyone') : preset.length ? 'list' : 'anyone');
   const [ids, setIds] = useState<string>(edit ? edit.allow.join(', ') : preset.map((p) => p.code).join(', '));
   const [exp, setExp] = useState(edit ? editExpChoice : 60);
@@ -510,7 +516,7 @@ export function CreateDialog({ onClose, onCreated, preset, schedule = false, edi
     mutationFn: () => api(edit ? `/api/admin/code-tables/${edit.id}` : '/api/admin/code-tables', {
       method: edit ? 'PUT' : 'POST',
       body: {
-        title: title.trim() || undefined, mode, players: Math.max(2, Math.min(players, maxSeats)), entry,
+        title: title.trim() || undefined, mode, players: Math.max(2, Math.min(players, maxSeats)), entry, ...(usesPv && pv ? { pointValue: pv } : {}),
         allow: who === 'list' ? allow : [], autoStart: auto, jokerMode: joker, games: mode === 'pool' ? 1 : mode === 'deals' ? Math.max(2, games) : Math.min(4, games), feePercent: entry ? fee : 0,
         ...(exp === -1 ? { expiresAt: at ? new Date(at).toISOString() : undefined } : { expiresInMinutes: exp }),
         ...(later && startAt ? { startsAt: new Date(startAt).toISOString() } : {}),
@@ -541,7 +547,7 @@ export function CreateDialog({ onClose, onCreated, preset, schedule = false, edi
               <input id="ct-name" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={60} className={inputCls} placeholder="Friday night table" />
             </Field>
             <div className="flex flex-col gap-1.5"><Label>Game</Label>
-              <Chips label="Game" value={mode} onChange={(v) => { setMode(v); setEntry(0); setGames(v === 'deals' ? 2 : 1); }} options={enabled.map((x) => ({ value: x, label: MODE_NAMES[x] }))} />
+              <Chips label="Game" value={mode} onChange={(v) => { setMode(v); setEntry(0); if (v === 'points' && !pv) setPv(0.5); setGames(v === 'deals' ? 2 : 1); }} options={enabled.map((x) => ({ value: x, label: MODE_NAMES[x] }))} />
             </div>
             <p className="-mt-2 mb-0 text-xs text-mute">{mode === 'pool' ? 'Pool 101: deals go on; each loser adds their points. 101 or more and you are out. The last player left wins.' : mode === 'deals' ? 'Deals: a fixed number of deals. Everyone starts with the same match chips, losers pay their points to the deal winner, most chips at the end wins.' : 'Points: one deal, the first valid declaration wins. Pick best of 2–4 for a longer match.'}</p>
             <Field label={`Players at the table (2–${maxSeats})`} id="ct-players">
@@ -549,11 +555,33 @@ export function CreateDialog({ onClose, onCreated, preset, schedule = false, edi
                 {Array.from({ length: maxSeats - 1 }, (_, i) => i + 2).map((n) => <option key={n} value={n}>{n} players</option>)}
               </select>
             </Field>
-            <div className="flex flex-col gap-1.5"><Label>Entry</Label>
-              <Chips label="Entry" value={entry} onChange={setEntry} options={[{ value: 0, label: 'Free' }, ...(m?.entries ?? []).map((e: number) => ({ value: e, label: `${fmt(e)} chips` }))]} />
-            </div>
+            {usesPv ? (
+              // Points: point value slider with the min entry worked out (80 x value), like MasterRummy
+              <div className="flex flex-col gap-2 rounded-xl border border-line bg-raised/60 p-3.5">
+                <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
+                  <span className="text-sm font-bold">Point value <b className="text-lg text-gold2">{pv ? `${pv}` : 'Free'}</b>{pv ? ' chips' : ''}</span>
+                  <span aria-hidden="true" className="text-mute">›</span>
+                  <span className="text-sm font-bold">Min entry <b className="text-lg text-gold2">{pv ? `${fmt(entry)} chips` : '—'}</b></span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button type="button" aria-label="Lower point value" onClick={() => setPv((v) => [0, ...POINT_VALUES][Math.max(0, [0, ...POINT_VALUES].indexOf(v) - 1)])}
+                    className="h-9 w-9 flex-none cursor-pointer rounded-full border border-line2 bg-panel text-lg font-bold text-text">−</button>
+                  <input type="range" min={0} max={POINT_VALUES.length} step={1} aria-label="Point value" aria-valuetext={pv ? `${pv} chips per point, min entry ${entry}` : 'Free table'}
+                    value={[0, ...POINT_VALUES].indexOf(pv)} onChange={(e) => setPv([0, ...POINT_VALUES][Number(e.target.value)])} className="min-w-0 flex-1 accent-[#2FA36B]" />
+                  <button type="button" aria-label="Raise point value" onClick={() => setPv((v) => [0, ...POINT_VALUES][Math.min(POINT_VALUES.length, [0, ...POINT_VALUES].indexOf(v) + 1)])}
+                    className="h-9 w-9 flex-none cursor-pointer rounded-full border border-line2 bg-panel text-lg font-bold text-text">+</button>
+                </div>
+                <div className="flex justify-between px-11 text-[10px] text-mute" aria-hidden="true"><span>Free</span><span>0.5</span><span>10</span><span>125</span></div>
+                <span className="text-xs text-mute">{pv ? `Losers pay their points × ${pv}. Example: 30 points = ${fmt(Math.round(30 * pv))} chips, full 80 points = ${fmt(entry)} chips. Players need at least ${fmt(entry)} chips to join.` : 'Free table: no chips are won or lost.'}</span>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-1.5"><Label>Entry</Label>
+                <Chips label="Entry" value={entryPicked} onChange={setEntry} options={[{ value: 0, label: 'Free' }, ...(m?.entries ?? []).map((e: number) => ({ value: e, label: `${fmt(e)} chips` }))]} />
+              </div>
+            )}
             {entry > 0 && (() => {
               const seats = Math.max(2, Math.min(players, maxSeats)), pot = entry * (seats - 1), kept = Math.round((pot * fee) / 100);
+              const pvNote = usesPv ? ' (if every loser has the full 80 points)' : '';
               return (
                 <div className="flex flex-col gap-1.5">
                   <Label>Game fee (platform keeps)</Label>
@@ -565,7 +593,7 @@ export function CreateDialog({ onClose, onCreated, preset, schedule = false, edi
                     </label>
                   </div>
                   <span className="text-xs text-mute">
-                    {seats} players × {fmt(entry)}: losers pay {fmt(pot)} → winner gets <b className="text-text">{fmt(pot - kept)}</b>, platform keeps <b className="text-gold2">{fmt(kept)}</b>.
+                    {seats} players × {fmt(entry)}: losers pay {fmt(pot)} → winner gets <b className="text-text">{fmt(pot - kept)}</b>, platform keeps <b className="text-gold2">{fmt(kept)}</b>{pvNote}.
                   </span>
                 </div>
               );

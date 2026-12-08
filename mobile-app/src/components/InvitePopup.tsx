@@ -45,7 +45,7 @@ export function InvitePopup() {
   const needFromErr = lowErr ? Number(/needs ([\d,]+) chips/.exec(error!)?.[1]?.replace(/,/g, '') ?? 0) : 0;
   const need = Math.max(inv.entry, needFromErr) - chips;
   const short = need > 0;
-  const context = `${MODE_LABEL[inv.mode]} · ${inv.players} players · entry ${formatChips(inv.entry)} · ${inv.code}`;
+  const context = `${MODE_LABEL[inv.mode]} · ${inv.players} players · ${inv.pointValue ? `point value ${inv.pointValue} · min entry ${formatChips(inv.entry)}` : `entry ${formatChips(inv.entry)}`} · ${inv.code}`;
   const askTopup = async () => {
     setBusy(true); setErr(null);
     try { await requestTopup(need, context); tap('success'); } catch (e) { setErr({ id: inv.id, text: (e as Error).message }); }
@@ -72,7 +72,7 @@ export function InvitePopup() {
         </View>
         <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(19), color: '#fff', textAlign: 'center' }}>{inv.title || 'A table is waiting for you'}</Text>
         <Text style={{ fontFamily: fonts.uiBold, fontSize: z(12), color: '#CFE3D6', textAlign: 'center' }}>
-          {MODE_LABEL[inv.mode]} · {inv.players} players · {inv.entry ? `entry ${formatChips(inv.entry)} chips` : 'free'} · code {inv.code}
+          {MODE_LABEL[inv.mode]} · {inv.players} players · {inv.pointValue ? `point value ${inv.pointValue} · min entry ${formatChips(inv.entry)}` : inv.entry ? `entry ${formatChips(inv.entry)} chips` : 'free'} · code {inv.code}
         </Text>
         {inv.joined.length > 0 && (
           <View style={{ alignItems: 'center', gap: z(4) }}>

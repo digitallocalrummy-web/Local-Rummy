@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { boolean, index, integer, jsonb, pgEnum, pgTable, serial, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, jsonb, pgEnum, pgTable, serial, text, timestamp, uuid, doublePrecision } from 'drizzle-orm/pg-core';
 
 export const playerStatus = pgEnum('player_status', ['active', 'blocked']);
 export const adminRole = pgEnum('admin_role', ['super', 'moderator', 'support']);
@@ -166,6 +166,8 @@ export const codeTables = pgTable('code_tables', {
   games: integer('games').notNull().default(1),
   /** Platform fee for this table, % of what the losers pay (null = the Game Setup default). */
   feePercent: integer('fee_percent'),
+  /** Points tables: chips per point (e.g. 0.5); the entry (min balance) is 80 x this. Null = fixed entry. */
+  pointValue: doublePrecision('point_value'),
   /** Scheduled game: when the table opens (status 'scheduled' until then), and when the 10-minute reminder went out. */
   startsAt: timestamp('starts_at', { withTimezone: true }),
   remindedAt: timestamp('reminded_at', { withTimezone: true }),

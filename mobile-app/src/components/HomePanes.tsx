@@ -109,7 +109,7 @@ export function CodePane({ z }: { z: Z }) {
                 </View>
                 <Text numberOfLines={1} style={{ fontFamily: fonts.uiHeavy, fontSize: z(13), color: '#fff' }}>{g.title || 'Scheduled game'}</Text>
                 <Text style={{ fontFamily: fonts.uiBold, fontSize: z(10.5), color: MUTEB }}>
-                  {MODE_LABEL[g.mode]} · {g.players} players · {g.entry ? `${formatChips(g.entry)} chips` : 'free'}{g.games > 1 ? ` · best of ${g.games}` : ''}
+                  {MODE_LABEL[g.mode]} · {g.players} players · {g.pointValue ? `${g.pointValue}/point · min ${formatChips(g.entry)}` : g.entry ? `${formatChips(g.entry)} chips` : 'free'}{g.games > 1 ? ` · best of ${g.games}` : ''}
                 </Text>
                 <Text style={{ fontFamily: fonts.ui, fontSize: z(10), color: (me?.chips ?? 0) < g.entry ? '#F4C9C0' : '#CFE3D6' }}>
                   {(me?.chips ?? 0) < g.entry ? `You need ${formatChips(g.entry - (me?.chips ?? 0))} more chips. Use TOP UP when the table opens.` : 'The table opens at this time. You will get a reminder 10 minutes before.'}
@@ -121,7 +121,7 @@ export function CodePane({ z }: { z: Z }) {
                 style={{ borderRadius: z(12), borderWidth: 1, borderColor: 'rgba(232,198,106,0.45)', backgroundColor: 'rgba(232,198,106,0.08)', padding: z(10), gap: z(6) }}>
                 <Text numberOfLines={1} style={{ fontFamily: fonts.uiHeavy, fontSize: z(13), color: '#fff' }}>{inv.title || 'Table invitation'}</Text>
                 <Text style={{ fontFamily: fonts.uiBold, fontSize: z(10.5), color: MUTEB }}>
-                  {MODE_LABEL[inv.mode]} · {inv.players} players · {inv.entry ? `${formatChips(inv.entry)} chips` : 'free'} · {inv.code}
+                  {MODE_LABEL[inv.mode]} · {inv.players} players · {inv.pointValue ? `${inv.pointValue}/point · min ${formatChips(inv.entry)}` : inv.entry ? `${formatChips(inv.entry)} chips` : 'free'} · {inv.code}
                 </Text>
                 <Pill z={z} h={34} label="JOIN" busy={busy === `inv-${inv.id}`} onPress={() => accept(inv)} />
               </Animated.View>

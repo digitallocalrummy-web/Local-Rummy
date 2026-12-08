@@ -1,0 +1,1 @@
+ALTER TABLE "code_tables" ADD COLUMN "point_value" double precision;

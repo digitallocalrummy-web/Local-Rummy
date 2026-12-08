@@ -278,6 +278,8 @@ export async function adminRoutes(app: FastifyInstance) {
         games: z.number().int().min(1).max(6).default(1),
         /** Platform fee for this table (% of what the losers pay); left out = the Game Setup default. */
         feePercent: z.number().int().min(0).max(50).optional(),
+        /** Points only: chips per point (0.05–125); the entry becomes 80 x this and losers pay their points x this. */
+        pointValue: z.number().min(0.05).max(125).optional(),
         expiresInMinutes: z.number().int().min(5).max(7 * 24 * 60).optional(),
         expiresAt: z.string().datetime({ offset: true }).optional(),
         /** Scheduled game: when the table opens. Left out = open now. */
@@ -296,7 +298,10 @@ export async function adminRoutes(app: FastifyInstance) {
       if (b.mode === 'deals' && b.games < 2) return fail('Deals rummy needs at least 2 deals.');
       if (b.mode === 'points' && b.games > 4) return fail('Best of goes up to 4 games.');
       if (b.players > m.maxPlayers) return fail(`This game allows up to ${m.maxPlayers} players.`);
-      if (b.entry !== 0 && !m.entries.includes(b.entry)) return fail('Pick one of the entry amounts in Game setup, or free.');
+      // point value (Points only): the entry is the most a player can lose, 80 points
+      const pointValue = b.mode === 'points' && b.pointValue ? Math.round(b.pointValue * 100) / 100 : null;
+      if (pointValue) b.entry = Math.round(80 * pointValue);
+      else if (b.entry !== 0 && !m.entries.includes(b.entry)) return fail('Pick one of the entry amounts in Game setup, or free.');
       // allow list: player IDs like LR-12345, checked against real players
       const allow = [...new Set(b.allow.map((c) => (c.startsWith('LR-') ? c : `LR-${c}`)))];
       if (allow.length) {
@@ -318,7 +323,7 @@ export async function adminRoutes(app: FastifyInstance) {
         values: {
           // scheduled for invited players: one seat each, and it starts by itself once all of them have joined
           title: b.title || null, mode: b.mode, players: startsAt && allow.length ? allow.length : b.players, entry: b.entry,
-          allow, autoStart: startsAt ? true : b.autoStart, jokerMode: b.jokerMode, games: b.games, feePercent: b.feePercent ?? getConfig().feePercent ?? 0, expiresAt,
+          allow, autoStart: startsAt ? true : b.autoStart, jokerMode: b.jokerMode, games: b.games, feePercent: b.feePercent ?? getConfig().feePercent ?? 0, expiresAt, pointValue,
           startsAt,
         },
       } as const;
