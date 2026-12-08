@@ -18,6 +18,7 @@ export default function LiveTables() {
   const [sel, setSel] = useState<string | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const pick = (id: string) => {
+    if (id === sel) { setSel(null); return; } // click again to close
     setSel(id); setMsg(null);
     if (window.innerWidth < 768) setTimeout(() => panel.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
   };
@@ -26,7 +27,7 @@ export default function LiveTables() {
   const q = useQuery({ queryKey: ['tables'], queryFn: () => api('/api/admin/tables'), refetchInterval: 2_000 });
   const all: any[] = q.data?.tables ?? [];
   const rows = all.filter((t) => f === 'all' || (f === 'friends' ? !!t.privateCode : t.status === f));
-  const t = all.find((x) => x.id === sel) ?? rows[0];
+  const t = all.find((x) => x.id === sel); // panel opens only when a table is clicked
   const act = useMutation({
     mutationFn: ({ path, body }: { path: string; body?: object }) => api(`/api/admin/tables/${t.id}/${path}`, { body: body ?? {} }),
     onSuccess: (_r, v) => { setMsg({ tone: 'ok', text: v.path === 'cancel' ? 'Deal ended. Every entry was refunded.' : v.path === 'skip' ? 'Turn skipped.' : 'Message sent to the table.' }); setText(''); qc.invalidateQueries({ queryKey: ['tables'] }); },
@@ -34,7 +35,7 @@ export default function LiveTables() {
   });
   return (
     <>
-      <PageHeader title={<>Live tables <Pill tone="ok"><span className="h-2 w-2 rounded-full bg-okbg" />Live</Pill></>} sub="Updates every 2 seconds · open a table to see its seats" />
+      <PageHeader title={<>Live tables <Pill tone="ok"><span className="h-2 w-2 rounded-full bg-okbg" />Live</Pill></>} sub="Updates every 2 seconds · click a table to see its seats" />
       <section className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-[repeat(auto-fit,minmax(190px,1fr))]">
         <Kpi label="Tables running" value={fmt(q.data?.running)} />
         <Kpi label="Real players seated" value={fmt(q.data?.seated)} />
@@ -74,7 +75,7 @@ export default function LiveTables() {
         </Card>
         {t && (
           <aside ref={panel} aria-label="Table details" className="scroll-mt-16 flex min-w-0 flex-[1_1_340px] flex-col gap-3.5 rounded-[14px] border border-line bg-panel p-5">
-            <div className="flex items-center gap-2.5"><div className="min-w-0 flex-1"><b className="text-xl">Table {t.id}</b><span className="block text-xs text-mute">{MODE_NAMES[t.mode]} · entry {t.entry ? fmt(t.entry) : 'free'} · {t.humans} real player{t.humans === 1 ? '' : 's'}{t.privateCode ? ` · friends table, code ${t.privateCode}` : ''}</span></div><TableStatus s={t.status} /></div>
+            <div className="flex items-center gap-2.5"><div className="min-w-0 flex-1"><b className="text-xl">Table {t.id}</b><span className="block text-xs text-mute">{MODE_NAMES[t.mode]} · entry {t.entry ? fmt(t.entry) : 'free'} · {t.humans} real player{t.humans === 1 ? '' : 's'}{t.privateCode ? ` · friends table, code ${t.privateCode}` : ''}</span></div><TableStatus s={t.status} /><button type="button" onClick={() => setSel(null)} aria-label="Close table details" className="cursor-pointer rounded-lg border-0 bg-transparent px-2 py-1 text-lg leading-none text-mute hover:bg-raised hover:text-text">×</button></div>
             <div className="flex gap-2.5">
               {[['Wild joker', <SuitCard key="w" c={t.wild} />], ['Open card', <SuitCard key="o" c={t.open} />], ['Deck left', <b key="d" className="text-white">{t.deckCount}</b>]].map(([l, v], i) => (
                 <div key={i} className="flex-1 rounded-[10px] border border-[#1E6B45] bg-felt px-3 py-2.5"><Label className="!text-[#CFE3D6]">{l}</Label><span className="mt-0.5 block text-lg">{v}</span></div>
