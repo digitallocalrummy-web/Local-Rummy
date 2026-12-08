@@ -9,7 +9,8 @@ module.exports = ({ config }) => {
   const permissions = [...new Set([...(config.android?.permissions ?? []), 'POST_NOTIFICATIONS'])];
   return {
     ...config,
-    plugins: [...plugins, ['expo-notifications', { color: '#E8C66A', defaultChannel: 'default' }]],
+    // notification icons: the crown (white silhouette, tinted gold) and the full-colour app logo beside the text
+    plugins: [...plugins, ['expo-notifications', { icon: './assets/notification-icon.png', largeIcon: './assets/notification-large.png', color: '#E8C66A', defaultChannel: 'default' }]],
     android: { ...config.android, permissions, ...(file ? { googleServicesFile: file } : {}) },
   };
 };
