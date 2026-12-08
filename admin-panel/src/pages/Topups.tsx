@@ -20,7 +20,7 @@ const ago = (iso: string | null | undefined) => {
 
 /**
  * Players asking for chips (TOP UP in the app). Requests stay here until chips are added or the
- * request is declined, so "Later" on the popup never loses one; a declined request can still be approved.
+ * request is declined, so "Later" on the popup never loses one. Declined is final; the player can ask again.
  */
 export default function Topups() {
   const qc = useQueryClient();
@@ -53,7 +53,7 @@ export default function Topups() {
       <Card className="!p-2">
         {past.length ? (
           <ul className="m-0 flex list-none flex-col p-0">
-            {past.map((r) => <HistoryRow key={r.id} r={r} onDone={done} onError={(t) => setMsg({ tone: 'bad', text: t })} />)}
+            {past.map((r) => <HistoryRow key={r.id} r={r} />)}
           </ul>
         ) : <Empty>Requests you add chips for or decline are listed here.</Empty>}
       </Card>
@@ -86,7 +86,7 @@ function RequestCard({ r, onDone, onError }: { r: Req; onDone: (t: string) => vo
   });
   const decline = useMutation({
     mutationFn: () => api(`/api/admin/topups/${r.id}/dismiss`, { body: {} }),
-    onSuccess: () => onDone(`Declined ${r.name}'s request. You can still add chips for it under Recent.`),
+    onSuccess: () => onDone(`Declined ${r.name}'s request. They can ask again from the app.`),
     onError: (e: Error) => onError(e.message),
   });
   return (
@@ -108,7 +108,7 @@ function RequestCard({ r, onDone, onError }: { r: Req; onDone: (t: string) => vo
           <div className="flex gap-2">
             <Button variant="gold" className="flex-[2]" disabled={!Number(amount) || add.isPending} onClick={() => add.mutate()}>{add.isPending ? 'Adding…' : `Add ${fmt(Number(amount) || 0)} chips`}</Button>
             <Button variant="danger" className="flex-1" disabled={decline.isPending}
-              onClick={async () => { if (await ask({ title: `Decline ${r.name}'s request?`, body: 'They see "Top-up declined" in the app. You can still add chips for it later under Recent.', ok: 'Yes, decline', danger: true })) decline.mutate(); }}>Decline</Button>
+              onClick={async () => { if (await ask({ title: `Decline ${r.name}'s request?`, body: 'They see "Top-up declined" in the app and can ask again.', ok: 'Yes, decline', danger: true })) decline.mutate(); }}>Decline</Button>
           </div>
         </>
       ) : <span className="text-xs text-mute">Ask a super admin or moderator to add chips.</span>}
@@ -116,36 +116,18 @@ function RequestCard({ r, onDone, onError }: { r: Req; onDone: (t: string) => vo
   );
 }
 
-function HistoryRow({ r, onDone, onError }: { r: Req; onDone: (t: string) => void; onError: (t: string) => void }) {
-  const canEdit = useCanEdit();
-  const [open, setOpen] = useState(false);
-  const [amount, setAmount] = useState(String(r.amount || 500));
-  const add = useMutation({
-    mutationFn: () => api<{ chips: number }>(`/api/admin/topups/${r.id}/add`, { body: { amount: Number(amount) } }),
-    onSuccess: (res) => { setOpen(false); onDone(`Added ${fmt(Number(amount))} chips to ${r.name}. New balance ${fmt(res.chips)}.`); },
-    onError: (e: Error) => onError(e.message),
-  });
+function HistoryRow({ r }: { r: Req }) {
   return (
-    <li className="flex flex-col gap-2 rounded-xl px-3 py-2.5 hover:bg-raised/60">
-      <div className="flex flex-wrap items-center gap-3">
-        <Avatar name={r.name} color={r.color} emoji={r.avatar} photo={r.photoUrl} size={32} />
-        <span className="min-w-0 flex-1 text-sm">
-          <b>{r.name}</b> <span className="font-mono text-xs text-gold2">{r.code}</span>
-          <span className="block text-xs text-mute">asked {ago(r.createdAt)}{r.amount ? ` for ${fmt(r.amount)}` : ''}{r.context ? ` · ${r.context}` : ''}</span>
-        </span>
-        <span className="text-right text-xs text-mute">
-          {r.status === 'done' ? <Pill tone="ok">Chips added</Pill> : <Pill tone="bad">Declined</Pill>}
-          <span className="mt-1 block">{r.handledBy ? `by ${r.handledBy} · ` : ''}{ago(r.handledAt)}</span>
-        </span>
-        {r.status === 'dismissed' && canEdit && !open && <Button variant="gold" onClick={() => setOpen(true)}>Add chips now</Button>}
-      </div>
-      {open && (
-        <div className="flex flex-wrap items-center gap-2 pl-11">
-          <AmountPicker id={`hamt-${r.id}`} value={amount} onChange={setAmount} need={r.amount} />
-          <Button variant="gold" disabled={!Number(amount) || add.isPending} onClick={() => add.mutate()}>{add.isPending ? 'Adding…' : `Add ${fmt(Number(amount) || 0)}`}</Button>
-          <Button onClick={() => setOpen(false)}>Cancel</Button>
-        </div>
-      )}
+    <li className="flex flex-wrap items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-raised/60">
+      <Avatar name={r.name} color={r.color} emoji={r.avatar} photo={r.photoUrl} size={32} />
+      <span className="min-w-0 flex-1 text-sm">
+        <b>{r.name}</b> <span className="font-mono text-xs text-gold2">{r.code}</span>
+        <span className="block text-xs text-mute">asked {ago(r.createdAt)}{r.amount ? ` for ${fmt(r.amount)}` : ''}{r.context ? ` · ${r.context}` : ''}</span>
+      </span>
+      <span className="text-right text-xs text-mute">
+        {r.status === 'done' ? <Pill tone="ok">Chips added</Pill> : <Pill tone="bad">Declined</Pill>}
+        <span className="mt-1 block">{r.handledBy ? `by ${r.handledBy} · ` : ''}{ago(r.handledAt)}</span>
+      </span>
     </li>
   );
 }

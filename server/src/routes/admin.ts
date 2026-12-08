@@ -180,16 +180,11 @@ export async function adminRoutes(app: FastifyInstance) {
       const b = z.object({ amount: z.number().int().min(1).max(10_000_000) }).safeParse(req.body);
       if (!b.success) return reply.code(400).send({ error: 'Enter how many chips to add.' });
       const row = await db.query.topupRequests.findFirst({ where: eq(schema.topupRequests.id, id) });
-      if (!row || row.status === 'done') return reply.code(409).send({ error: 'Chips were already added for this request.' });
+      if (!row || row.status !== 'pending') return reply.code(409).send({ error: row?.status === 'dismissed' ? 'This request was declined.' : 'Chips were already added for this request.' });
       if (b.data.amount > 50_000 && req.admin!.role !== 'super') return reply.code(403).send({ error: 'Changes over 50,000 chips need a super admin.' });
       const chips = await moveChips(row.playerId, b.data.amount, 'admin_grant', { note: `Top-up request${row.context ? ` · ${row.context}` : ''}`, adminId: req.admin!.sub });
       await pushWallet(row.playerId);
       await closeTopups(row.playerId, 'done', req.admin!.sub, chips, b.data.amount);
-      // a declined request approved later: mark that one done too, and tell the player
-      if (row.status === 'dismissed') {
-        await db.update(schema.topupRequests).set({ status: 'done', handledAt: new Date(), handledBy: req.admin!.sub }).where(eq(schema.topupRequests.id, row.id));
-        emitToPlayer(row.playerId, 'topup', { status: 'done', chips, amount: b.data.amount });
-      }
       pushToPlayers([row.playerId], `${b.data.amount.toLocaleString('en-IN')} chips added`, 'Your top-up is ready. Tap to join your table.', { kind: 'topup' }).catch(() => {});
       return { ok: true, chips };
     });
