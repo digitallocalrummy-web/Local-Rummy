@@ -110,6 +110,8 @@ interface SessionValue {
   /** The player's chip top-up request to the admin: 'sent' while waiting, then 'done' or 'dismissed'. */
   topup: 'idle' | 'sent' | 'done' | 'dismissed';
   requestTopup: (amount: number, context?: string) => Promise<void>;
+  /** When the open top-up request was last sent (local ms), for the "Remind organiser" button. */
+  topupAt: number | null;
   /** The admin's answer to a top-up request, shown as an alert until the player closes it. */
   topupResult: { status: 'done' | 'dismissed'; amount: number; chips: number } | null;
   /** Scheduled games this player is invited to, soonest first. */
@@ -170,6 +172,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [lastResult, setLastResult] = useState<SessionValue['lastResult']>(null);
   const [rejoinUntil, setRejoinUntil] = useState<number | null>(null);
   const [topup, setTopup] = useState<SessionValue['topup']>('idle');
+  const [topupAt, setTopupAt] = useState<number | null>(null);
   const [topupResult, setTopupResult] = useState<SessionValue['topupResult']>(null);
   const [upcoming, setUpcoming] = useState<Upcoming[]>([]);
   const token = useRef<string | null>(null);
@@ -257,6 +260,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const refreshMe = useCallback(async () => { setMe(await call<Me>('/api/me')); }, [call]);
 
   const meId = me?.id ?? null, profileDone = !!me?.profileDone;
+  // a top-up request still open from before (e.g. the app was restarted): show "Requesting chips…" again
+  useEffect(() => {
+    if (!meId || !profileDone) return;
+    call<{ pending: boolean; at: string | null }>('/api/me/topup').then((r) => {
+      if (r.pending) { setTopup('sent'); setTopupAt(r.at ? new Date(r.at).getTime() : Date.now()); }
+    }).catch(() => {});
+  }, [meId, profileDone, call]);
+
   // scheduled games: refresh every minute and whenever an invitation arrives (a scheduled game opening sends one)
   const inviteCount = invites.length;
   useEffect(() => {
@@ -277,7 +288,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [meId, profileDone, call]);
 
   const value = useMemo<SessionValue>(() => ({
-    status, error, me, config, banners, connected, table, notice, invites, lastResult, rejoinUntil, topup, topupResult, upcoming,
+    status, error, me, config, banners, connected, table, notice, invites, lastResult, rejoinUntil, topup, topupAt, topupResult, upcoming,
     retry: () => setAttempt((a) => a + 1),
     refreshMe,
     claimBonus: async () => {
@@ -289,6 +300,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     requestTopup: async (amount: number, context?: string) => {
       await call('/api/me/topup', { body: { amount: Math.max(0, Math.round(amount)), context } });
       setTopup('sent');
+      setTopupAt(Date.now());
     },
     refill: async () => {
       const r = await call<{ amount: number; chips: number }>('/api/me/refill', { body: {} });
@@ -339,7 +351,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     onEvent: (fn) => { listeners.current.add(fn); return () => { listeners.current.delete(fn); }; },
     sendTicket: async (t) => { await call('/api/tickets', { body: t }); },
     tickets: () => call<any[]>('/api/tickets'),
-  }), [status, error, me, config, banners, connected, table, notice, invites, lastResult, rejoinUntil, topup, topupResult, upcoming, call, emit, refreshMe]);
+  }), [status, error, me, config, banners, connected, table, notice, invites, lastResult, rejoinUntil, topup, topupAt, topupResult, upcoming, call, emit, refreshMe]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

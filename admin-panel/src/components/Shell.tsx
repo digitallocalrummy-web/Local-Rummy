@@ -11,6 +11,7 @@ export const ICONS = {
   overview: 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z',
   players: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
   support: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z',
+  topups: 'M12 3c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3M4 6v5c0 1.7 3.6 3 8 3M20 6v4M18 14v6M15 17h6',
   games: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
   live: 'M22 12h-4l-3 9L9 3l-3 9H2',
   code: 'M7 11V7a5 5 0 0 1 10 0v4M5 11h14v10H5zM12 15v2',
@@ -21,9 +22,9 @@ export const ICONS = {
   settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z',
 };
 
-const NAV: { group: string; items: { to: string; label: string; icon: keyof typeof ICONS; badge?: 'support' }[] }[] = [
+const NAV: { group: string; items: { to: string; label: string; icon: keyof typeof ICONS; badge?: 'support' | 'topups' }[] }[] = [
   { group: 'Dashboard', items: [{ to: '/', label: 'Overview', icon: 'overview' }] },
-  { group: 'Players', items: [{ to: '/players', label: 'Players', icon: 'players' }, { to: '/support', label: 'Support & reports', icon: 'support', badge: 'support' }] },
+  { group: 'Players', items: [{ to: '/players', label: 'Players', icon: 'players' }, { to: '/support', label: 'Support & reports', icon: 'support', badge: 'support' }, { to: '/topups', label: 'Top-up requests', icon: 'topups', badge: 'topups' }] },
   { group: 'Game', items: [{ to: '/games', label: 'Game setup', icon: 'games' }, { to: '/tables', label: 'Live tables', icon: 'live' }, { to: '/code-tables', label: 'Code tables', icon: 'code' }, { to: '/chips', label: 'Chips & rewards', icon: 'chips' }] },
   { group: 'Growth', items: [{ to: '/reports', label: 'Reports', icon: 'reports' }, { to: '/content', label: 'Banners & push', icon: 'content' }] },
   { group: 'Account', items: [{ to: '/settings', label: 'Settings', icon: 'settings' }] },
@@ -31,7 +32,7 @@ const NAV: { group: string; items: { to: string; label: string; icon: keyof type
 
 const ROLE: Record<string, string> = { super: 'Super admin', moderator: 'Moderator', support: 'Support' };
 
-function NavList({ open, onNavigate }: { open: number; onNavigate?: () => void }) {
+function NavList({ open, topups, onNavigate }: { open: number; topups: number; onNavigate?: () => void }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
       {NAV.map((g) => (
@@ -43,7 +44,7 @@ function NavList({ open, onNavigate }: { open: number; onNavigate?: () => void }
                 isActive ? 'bg-gold/14 font-extrabold text-gold2 shadow-[inset_0_0_0_1px_rgba(232,198,106,.35)]' : 'font-semibold text-soft hover:bg-raised hover:text-text')}>
               <Icon d={ICONS[it.icon]} />
               <span className="flex-1">{it.label}</span>
-              {it.badge && open > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#C8343B] px-1.5 text-[11px] font-extrabold text-white">{open}</span>}
+              {(() => { const n = it.badge === 'topups' ? topups : it.badge ? open : 0; return n > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#C8343B] px-1.5 text-[11px] font-extrabold text-white">{n}</span>; })()}
             </NavLink>
           ))}
         </div>
@@ -84,6 +85,9 @@ const TABS: { to: string; label: string; icon: keyof typeof ICONS }[] = [
 export function Shell() {
   const counts = useQuery({ queryKey: ['ticket-counts'], queryFn: () => api('/api/admin/tickets?kind=ticket'), refetchInterval: 30_000 });
   const open = (counts.data?.counts?.tickets ?? 0) + (counts.data?.counts?.reports ?? 0);
+  // waiting top-up requests (same query as the popup, so it refreshes every few seconds)
+  const tq = useQuery({ queryKey: ['topups'], queryFn: () => api<{ rows: unknown[] }>('/api/admin/topups'), refetchInterval: 4_000 });
+  const topups = tq.data?.rows.length ?? 0;
   const [menu, setMenu] = useState(false);
   const loc = useLocation();
   useEffect(() => setMenu(false), [loc.pathname]);
@@ -99,7 +103,7 @@ export function Shell() {
       {/* Desktop and tablet: fixed side menu */}
       <nav aria-label="Admin sections" className="sticky top-0 hidden h-screen w-60 flex-none flex-col gap-1 border-r border-line bg-nav px-3.5 pt-5 pb-4 md:flex">
         <div className="px-2 pb-2"><Brand /></div>
-        <NavList open={open} />
+        <NavList open={open} topups={topups} />
         <AdminCard />
       </nav>
 
@@ -144,7 +148,7 @@ export function Shell() {
                 <Icon d="M18 6L6 18M6 6l12 12" size={20} />
               </button>
             </div>
-            <NavList open={open} onNavigate={() => setMenu(false)} />
+            <NavList open={open} topups={topups} onNavigate={() => setMenu(false)} />
             <AdminCard />
           </nav>
         </div>

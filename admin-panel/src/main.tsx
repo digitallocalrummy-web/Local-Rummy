@@ -17,6 +17,7 @@ import Players from './pages/Players';
 import Reports from './pages/Reports';
 import Settings from './pages/Settings';
 import Support from './pages/Support';
+import Topups from './pages/Topups';
 
 applyTheme(readTheme());
 
@@ -39,6 +40,7 @@ createRoot(document.getElementById('root')!).render(
               <Route index element={<Overview />} />
               <Route path="players" element={<Players />} />
               <Route path="support" element={<Support />} />
+              <Route path="topups" element={<Topups />} />
               <Route path="games" element={<GameSetup />} />
               <Route path="tables" element={<LiveTables />} />
               <Route path="code-tables" element={<CodeTables />} />

@@ -163,12 +163,16 @@ export async function adminRoutes(app: FastifyInstance) {
       if (rows.length) emitToPlayer(playerId, 'topup', { status, chips, amount });
       return rows.length;
     };
-    r.get('/api/admin/topups', async () => {
+    r.get('/api/admin/topups', async (req) => {
+      const history = (req.query as { status?: string }).status === 'history';
       const T = schema.topupRequests, P = schema.players;
       const rows = await db.select({
         id: T.id, amount: T.amount, context: T.context, createdAt: T.createdAt,
         playerId: P.id, name: P.name, code: P.code, chips: P.chips, color: P.color, avatar: P.avatar, photo: P.photo, photoVersion: P.photoVersion,
-      }).from(T).innerJoin(P, eq(P.id, T.playerId)).where(eq(T.status, 'pending')).orderBy(asc(T.createdAt)).limit(50);
+        status: T.status, handledAt: T.handledAt, handledBy: schema.admins.name,
+      }).from(T).innerJoin(P, eq(P.id, T.playerId)).leftJoin(schema.admins, eq(schema.admins.id, T.handledBy))
+        .where(history ? inArray(T.status, ['done', 'dismissed']) : eq(T.status, 'pending'))
+        .orderBy(history ? desc(T.handledAt) : asc(T.createdAt)).limit(history ? 40 : 50);
       return { rows: rows.map(({ photo, photoVersion, ...r }) => ({ ...r, photoUrl: photoPath({ id: r.playerId, photo, photoVersion }), online: isOnline(r.playerId) })) };
     });
     r.post('/api/admin/topups/:id/add', canEdit, async (req, reply) => {
@@ -176,11 +180,16 @@ export async function adminRoutes(app: FastifyInstance) {
       const b = z.object({ amount: z.number().int().min(1).max(10_000_000) }).safeParse(req.body);
       if (!b.success) return reply.code(400).send({ error: 'Enter how many chips to add.' });
       const row = await db.query.topupRequests.findFirst({ where: eq(schema.topupRequests.id, id) });
-      if (!row || row.status !== 'pending') return reply.code(409).send({ error: 'This request was already handled.' });
+      if (!row || row.status === 'done') return reply.code(409).send({ error: 'Chips were already added for this request.' });
       if (b.data.amount > 50_000 && req.admin!.role !== 'super') return reply.code(403).send({ error: 'Changes over 50,000 chips need a super admin.' });
       const chips = await moveChips(row.playerId, b.data.amount, 'admin_grant', { note: `Top-up request${row.context ? ` · ${row.context}` : ''}`, adminId: req.admin!.sub });
       await pushWallet(row.playerId);
       await closeTopups(row.playerId, 'done', req.admin!.sub, chips, b.data.amount);
+      // a declined request approved later: mark that one done too, and tell the player
+      if (row.status === 'dismissed') {
+        await db.update(schema.topupRequests).set({ status: 'done', handledAt: new Date(), handledBy: req.admin!.sub }).where(eq(schema.topupRequests.id, row.id));
+        emitToPlayer(row.playerId, 'topup', { status: 'done', chips, amount: b.data.amount });
+      }
       pushToPlayers([row.playerId], `${b.data.amount.toLocaleString('en-IN')} chips added`, 'Your top-up is ready. Tap to join your table.', { kind: 'topup' }).catch(() => {});
       return { ok: true, chips };
     });

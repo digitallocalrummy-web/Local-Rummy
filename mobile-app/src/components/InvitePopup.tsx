@@ -84,7 +84,7 @@ export function InvitePopup() {
             <Text style={{ fontFamily: fonts.ui, fontSize: z(11), color: '#B5BFD3' }}>{inv.joined.length} already joined</Text>
           </View>
         )}
-        {short && topup === 'sent' ? <RequestingNote z={z} amount={need} /> : short ? (
+        {short && topup === 'sent' ? <RequestingNote z={z} amount={need} onRemind={() => requestTopup(need, context)} /> : short ? (
           <Text accessibilityLiveRegion="polite" style={{ fontFamily: fonts.uiBold, fontSize: z(12), lineHeight: z(17), color: topup === 'dismissed' ? colors.loss : '#F4C9C0', textAlign: 'center' }}>
             {topup === 'dismissed' ? 'The organiser could not add chips right now. You can ask again.'
               : `You have ${formatChips(chips)} chips and need ${formatChips(need)} more to join. Tap TOP UP to ask the organiser for chips.`}

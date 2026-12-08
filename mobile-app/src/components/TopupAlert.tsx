@@ -1,6 +1,6 @@
 import { router, usePathname } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, ZoomIn } from 'react-native-reanimated';
 import { useLayout } from '../hooks/useLayout';
 import { useSession } from '../net/session';
@@ -13,12 +13,18 @@ import { Pill } from './LobbyPanes';
 type Z = (n: number) => number;
 
 /** "Requesting chips…" while the player waits for the organiser to answer a TOP UP. */
-export function RequestingNote({ z, amount }: { z: Z; amount: number }) {
+export function RequestingNote({ z, amount, onRemind }: { z: Z; amount: number; onRemind?: () => Promise<void> }) {
+  const { topupAt } = useSession();
+  const { tap } = useSettings();
   const [dots, setDots] = useState(1);
+  const [now, setNow] = useState(() => Date.now());
+  const [reminded, setReminded] = useState(false);
   useEffect(() => {
-    const t = setInterval(() => setDots((d) => (d % 3) + 1), 450);
+    const t = setInterval(() => { setDots((d) => (d % 3) + 1); setNow(Date.now()); }, 450);
     return () => clearInterval(t);
   }, []);
+  // after a minute the player can nudge the organiser (the admin popup shows the request again)
+  const waitLeft = topupAt ? Math.max(0, 60 - Math.floor((now - topupAt) / 1000)) : 60;
   return (
     <View accessibilityLiveRegion="polite" accessibilityLabel="Requesting chips from the organiser"
       style={{ alignSelf: 'stretch', alignItems: 'center', gap: z(6), paddingVertical: z(10), paddingHorizontal: z(12), borderRadius: z(14), backgroundColor: 'rgba(232,198,106,0.08)', borderWidth: 1, borderColor: 'rgba(232,198,106,0.35)' }}>
@@ -31,6 +37,17 @@ export function RequestingNote({ z, amount }: { z: Z; amount: number }) {
       <Text style={{ fontFamily: fonts.ui, fontSize: z(11.5), lineHeight: z(16), color: '#CFE3D6', textAlign: 'center' }}>
         Waiting for the organiser to add {amount > 0 ? `${formatChips(amount)} chips` : 'chips'}. You will get an alert as soon as they are added.
       </Text>
+      {onRemind && (
+        waitLeft > 0 ? (
+          <Text style={{ fontFamily: fonts.ui, fontSize: z(10), color: 'rgba(255,255,255,0.55)' }}>{reminded ? 'Reminder sent. ' : ''}You can remind the organiser in {waitLeft}s</Text>
+        ) : (
+          <Pressable accessibilityRole="button" accessibilityLabel="Remind the organiser" hitSlop={8}
+            onPress={async () => { tap(); try { await onRemind(); setReminded(true); } catch { /* try again later */ } }}
+            style={({ pressed }) => ({ marginTop: z(2), paddingHorizontal: z(14), height: z(30), borderRadius: z(15), borderWidth: 1, borderColor: colors.goldBright, justifyContent: 'center', opacity: pressed ? 0.7 : 1 })}>
+            <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(11), letterSpacing: z(1), color: colors.goldBright }}>REMIND ORGANISER</Text>
+          </Pressable>
+        )
+      )}
     </View>
   );
 }

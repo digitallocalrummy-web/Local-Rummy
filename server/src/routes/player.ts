@@ -144,6 +144,12 @@ export async function playerRoutes(app: FastifyInstance) {
       return { games: p ? await upcomingFor(p.code) : [] };
     });
 
+    // the player's open top-up request, so the app shows "Requesting chips…" again after a restart
+    auth.get('/api/me/topup', async (req) => {
+      const open = await db.query.topupRequests.findFirst({ where: and(eq(schema.topupRequests.playerId, req.player!.sub), eq(schema.topupRequests.status, 'pending')) });
+      return { pending: !!open, amount: open?.amount ?? 0, at: open?.createdAt ?? null };
+    });
+
     // TOP UP: the player asks the admin for chips (e.g. not enough for a table). One open request per player.
     auth.post('/api/me/topup', async (req, reply) => {
       const b = z.object({ amount: z.number().int().min(0).max(10_000_000).default(0), context: z.string().trim().max(120).optional() }).safeParse(req.body ?? {});

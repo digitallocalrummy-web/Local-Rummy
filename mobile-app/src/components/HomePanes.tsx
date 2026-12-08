@@ -144,7 +144,7 @@ export function CodePane({ z }: { z: Z }) {
           const sent = topup === 'sent';
           return (
             <>
-              {sent && <View style={{ marginBottom: z(12) }}><RequestingNote z={z} amount={more} /></View>}
+              {sent && <View style={{ marginBottom: z(12) }}><RequestingNote z={z} amount={more} onRemind={() => requestTopup(more, `table ${code.trim().toUpperCase()}`)} /></View>}
               {!sent && <Text style={{ fontFamily: fonts.ui, fontSize: z(12), lineHeight: z(18), color: colors.text, marginBottom: z(14) }}>
                 {lowBalance?.replace(/^You don't have the minimum balance\.\s*/, '')}{' '}
                 {topup === 'dismissed' ? 'The organiser could not add chips right now. You can ask again.'

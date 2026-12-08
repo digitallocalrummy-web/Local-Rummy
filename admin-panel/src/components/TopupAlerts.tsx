@@ -87,12 +87,13 @@ export function TopupAlerts() {
                 ))}
               </div>
             </div>
+<span className="-mt-1 text-xs text-mute">Later hides this popup; the request stays in <b className="text-text">Top-up requests</b> in the menu until you add chips or decline.</span>
             {msg && <p role="status" className={cx('m-0 text-sm font-bold', msg.tone === 'ok' ? 'text-ok' : 'text-bad')}>{msg.text}</p>}
             <div className="flex flex-wrap gap-2">
               <Button variant="gold" className="flex-[2_1_180px]" disabled={!n || add.isPending || add.isSuccess} onClick={() => add.mutate(cur)}>
                 {add.isPending ? 'Adding…' : `Add ${n ? fmt(n) : ''} chips`}
               </Button>
-              <Button className="flex-[1_1_80px]" onClick={() => setLater((l) => ({ ...l, [cur.id]: cur.createdAt }))}>Later</Button>
+              <Button className="flex-[1_1_80px]" title="Hide for now. It stays in Top-up requests." onClick={() => setLater((l) => ({ ...l, [cur.id]: cur.createdAt }))}>Later</Button>
               <Button variant="danger" className="flex-[1_1_80px]" disabled={decline.isPending} onClick={() => decline.mutate(cur)}>Decline</Button>
             </div>
           </>
