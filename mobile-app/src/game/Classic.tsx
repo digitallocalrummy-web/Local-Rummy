@@ -3,7 +3,7 @@
  * top, deck · finish slot · open pile in the middle, a big one-row hand with a label under each
  * group, and a bottom bar with your chips, avatar, score, Drop and Auto sort.
  */
-import { Check, ChevronsRight, FileText, Lightbulb, Menu, MessageSquare, RefreshCw, ShieldCheck, X } from 'lucide-react-native';
+import { Check, ChevronsRight, FileText, HelpCircle, Info, Lightbulb, LogOut, Menu, MessageSquare, RefreshCw, Settings, ShieldCheck, Shuffle, Trophy, X } from 'lucide-react-native';
 import { memo, useEffect, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, interpolate, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withTiming } from 'react-native-reanimated';
@@ -111,7 +111,7 @@ export function RoundBtn({ st, x, y, size = 36, label, onPress, children, active
   );
 }
 
-export const Icons = { Menu, FileText, RefreshCw, Lightbulb, MessageSquare, ChevronsRight, Check, X };
+export const Icons = { Menu, FileText, RefreshCw, Lightbulb, MessageSquare, ChevronsRight, Check, X, LogOut, Shuffle, Settings, Info, HelpCircle, Trophy };
 
 /** Seat centres for 1–9 opponents along the top of the oval. */
 export function classicSeats(n: number): { x: number; y: number }[] {
@@ -368,6 +368,20 @@ function ChipIcon({ z, size = 11 }: { z: (n: number) => number; size?: number })
 }
 
 // ---------------------------------------------------------------- hand group labels
+
+/** WINNER badge over a player's avatar when a game ends (x, y = the avatar's centre, in stage units). */
+export function WinnerBanner({ st, x, y, name }: { st: Stage; x: number; y: number; name: string }) {
+  const z = st.z;
+  return (
+    <At st={st} x={x - 70} y={y - 58} w={140} h={34} pointerEvents="none" style={{ alignItems: 'center', justifyContent: 'center', zIndex: 60, elevation: 30 }}>
+      <View accessible accessibilityLiveRegion="polite" accessibilityLabel={`${name} wins`}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: z(5), paddingHorizontal: z(12), height: z(28), borderRadius: z(14), backgroundColor: '#FFD23F', borderWidth: z(2), borderColor: '#fff', shadowColor: '#FFD23F', shadowOpacity: 0.9, shadowRadius: 12, elevation: 12 }}>
+        <Trophy size={z(15)} color="#7A3E00" strokeWidth={2.5} />
+        <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(14), letterSpacing: 1, color: '#7A3E00' }}>WINNER</Text>
+      </View>
+    </At>
+  );
+}
 
 export function GroupLabel({ st, x1, x2, ok, text, points }: { st: Stage; x1: number; x2: number; ok: boolean; text: string; points: number }) {
   const z = st.z;

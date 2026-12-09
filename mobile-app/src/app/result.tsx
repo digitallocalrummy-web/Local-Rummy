@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
-import { useEffect, useMemo } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { Card } from '../types';
 import { MiniCard, useStage } from '../game/Stage';
 import Animated, {
@@ -25,6 +25,9 @@ import { initialsOf, useSession, photoUri } from '../net/session';
 import { useLayout } from '../hooks/useLayout';
 import { useSettings } from '../state/settings';
 import { colors, fonts } from '../theme';
+
+/** Points tables: seconds before the next game starts by itself. */
+const AUTO_NEXT_SECONDS = 10;
 
 const confettiColors = [colors.gold, colors.goldBright, colors.danger, colors.success, '#FFFFFF'];
 
@@ -62,6 +65,27 @@ export default function Result() {
   // games the admin runs: a code table, or a deal the admin cancelled
   const adminRun = !!t?.official || result?.reason === 'cancelled';
   const small = resultRows.length > 5;
+  // Points at an open lobby table: the next game starts by itself after a short countdown
+  // (like the big rummy apps); Back to Lobby or Stop cancels it
+  const autoNext = !adminRun && !!t && t.mode === 'points' && !t.privateCode && !result?.match && t.size > 1;
+  const [left, setLeft] = useState(AUTO_NEXT_SECONDS);
+  const [stopped, setStopped] = useState(false);
+  const [seatError, setSeatError] = useState<string | null>(null);
+  const [joining, setJoining] = useState(false);
+  const playAgain = useCallback(async () => {
+    if (!t) { router.replace('/lobby'); return; }
+    setJoining(true);
+    const r = await seat(t.mode, t.size, t.entry);
+    if (r.ok) { router.replace('/game'); return; }
+    setJoining(false);
+    setSeatError(r.error ?? 'Could not start the next game.');
+  }, [t, seat]);
+  const counting = autoNext && !stopped && !seatError && !joining;
+  useEffect(() => {
+    if (!counting) return;
+    const id = setTimeout(() => { if (left <= 1) playAgain(); else setLeft(left - 1); }, 1000);
+    return () => clearTimeout(id);
+  }, [counting, left, playAgain]);
   // with a platform fee: show the prize pool, the fee and what the winner really got
   const fee = result?.fee ?? 0, pot = result?.pot ?? 0;
   const resultStats = fee > 0 ? [
@@ -186,16 +210,25 @@ export default function Result() {
       </Animated.View>
 
       <Animated.View entering={FadeInDown.delay(700)} style={{ position: 'absolute', left: 0, right: 0, top: st.y(358), flexDirection: 'row', justifyContent: 'center', gap: 14 * s }}>
-        <GameButton s={s} variant={adminRun ? 'gold' : 'outline'} label="Back to Lobby" width={adminRun ? 220 : 180} height={46} onPress={() => router.replace('/lobby')} />
+        <GameButton s={s} variant={adminRun ? 'gold' : 'outline'} label="Back to Lobby" width={adminRun ? 220 : 180} height={46} onPress={() => { setStopped(true); router.replace('/lobby'); }} />
         {/* code tables (and cancelled deals) are started by the admin, so no Play Again here */}
         {!adminRun ? (
-          <GameButton s={s} label="Play Again" width={180} height={46} onPress={async () => {
-            if (!t) { router.replace('/lobby'); return; }
-            const r = await seat(t.mode, t.size, t.entry);
-            router.replace(r.ok ? '/game' : '/lobby');
-          }} />
+          <GameButton s={s} label={joining ? 'Joining…' : counting ? `Play Again (${left})` : 'Play Again'} width={180} height={46} disabled={joining} onPress={playAgain} />
         ) : null}
       </Animated.View>
+      {!adminRun && (counting || seatError) ? (
+        <Animated.View entering={FadeInDown.delay(800)} style={{ position: 'absolute', left: 0, right: 0, top: st.y(408), flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 10 * s }}>
+          {seatError ? (
+            <Text style={{ fontFamily: fonts.uiBold, fontSize: 12 * s, color: colors.loss, textAlign: 'center' }}>{seatError}</Text>
+          ) : (<>
+            <Text style={{ fontFamily: fonts.uiBold, fontSize: 12 * s, color: colors.textMuted }}>{`Next game starts in ${left} s`}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Stop the next game from starting" onPress={() => setStopped(true)} hitSlop={10}
+              style={{ paddingHorizontal: 10 * s, paddingVertical: 3 * s, borderRadius: 10 * s, borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)' }}>
+              <Text style={{ fontFamily: fonts.uiBold, fontSize: 11 * s, color: colors.textWhite }}>STOP</Text>
+            </Pressable>
+          </>)}
+        </Animated.View>
+      ) : null}
       {adminRun ? (
         <Animated.Text entering={FadeInDown.delay(800)} style={{ position: 'absolute', left: 0, right: 0, top: st.y(410), textAlign: 'center', fontFamily: fonts.uiBold, fontSize: 12 * s, color: colors.textMuted }}>
           {'The next game starts when the organiser starts it. You will get an invitation.'}

@@ -154,10 +154,11 @@ async function sitDown(p: typeof schema.players.$inferSelect, t: Table, fresh: b
 }
 
 /** Finds an open public table with the same mode, size and entry, or opens a new one. */
-async function seat(playerId: string, mode: ModeId, size: number, entryIn: number) {
+async function seat(playerId: string, mode: ModeId, size: number, entryIn: number, avoid?: string) {
   const { cfg, entry } = await checkSeat(playerId, mode, size, entryIn);
   const p = await loadPlayer(playerId);
-  let t = [...tables.values()].find((x) => !x.privateCode && x.phase === 'waiting' && x.mode === mode && x.size === size && x.entry === entry && !x.isFull);
+  // `avoid`: Switch Table never seats you back at the table you just left
+  let t = [...tables.values()].find((x) => !x.privateCode && x.phase === 'waiting' && x.mode === mode && x.size === size && x.entry === entry && !x.isFull && x.id !== avoid);
   const fresh = !t;
   if (!t) t = new Table(mode, size, entry, cfg, hooks);
   await sitDown(p, t, fresh);
@@ -256,12 +257,12 @@ export function attachSockets(server: Server) {
     const back = mySeat();
     if (back) { socket.join(room(back.t)); back.t.setConnected(playerId, true); }
 
-    socket.on('seat', async (msg: { mode?: string; players?: number; entry?: number }, ack) => {
+    socket.on('seat', async (msg: { mode?: string; players?: number; entry?: number; avoid?: string }, ack) => {
       const done = safeAck(ack);
       try {
         const mode = MODE_IDS.includes(msg?.mode as ModeId) ? (msg.mode as ModeId) : null;
         if (!mode) throw new Error('Unknown game mode.');
-        const t = await seat(playerId, mode, Math.floor(Number(msg.players)), Math.floor(Number(msg.entry ?? 0)));
+        const t = await seat(playerId, mode, Math.floor(Number(msg.players)), Math.floor(Number(msg.entry ?? 0)), typeof msg.avoid === 'string' ? msg.avoid.slice(0, 64) : undefined);
         socket.join(room(t));
         hooks.onChange(t);
         done({ ok: true, tableId: t.id });
@@ -328,9 +329,11 @@ export function attachSockets(server: Server) {
       const done = safeAck(ack);
       const t = current();
       if (!t) return done({ ok: true });
+      // stop this table's events first: leaving can end the game (e.g. 2 players), and the
+      // player who left must not get that table's "game over" and results
+      socket.leave(room(t));
       if (t.phase === 'waiting') await leaveWaiting(playerId, t);
       else if (t.phase === 'playing') t.removePlayer(playerId);
-      socket.leave(room(t));
       if (t.phase !== 'waiting') playerTable.delete(playerId);
       done({ ok: true });
     });

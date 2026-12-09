@@ -2,8 +2,9 @@
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Platform, Pressable, Text, View } from 'react-native';
-import Animated, { FadeIn, FadeInUp, FadeOutUp } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInUp, FadeOut, FadeOutUp, SlideInLeft, SlideOutLeft, ZoomIn } from 'react-native-reanimated';
 import { AnimatedModal } from '../components/AnimatedModal';
+import { HowToPlayContent, Slider, Toggle } from '../components/Controls';
 import { formatChips } from '../components/ChipBalance';
 import { GameButton } from '../components/GameButton';
 import { MODE_LABEL } from '../components/TableSetup';
@@ -13,7 +14,7 @@ import {
   FlyCard, Riffle, useStage, type Flight,
 } from '../game/Stage';
 import { WaitingRoom } from '../game/WaitingRoom';
-import { BottomBar, C, ClassicDeck, TossCard, ClassicOpen, ClassicSeat, ClassicTable, classicSeats, DiscardHistory, FinishSlot, GroupLabel, Icons, POS, RoundBtn, TopBar } from '../game/Classic';
+import { BottomBar, C, ClassicDeck, TossCard, ClassicOpen, ClassicSeat, ClassicTable, classicSeats, DiscardHistory, FinishSlot, GroupLabel, Icons, POS, RoundBtn, TopBar, WinnerBanner } from '../game/Classic';
 import { arrangedPoints, declareAdvice, groupInfo, segmentHand, smartGroups, type GroupKind } from '../game/hand';
 import { useLayout } from '../hooks/useLayout';
 import { initialsOf, useSession, type SeatView, type TableEvent, photoUri } from '../net/session';
@@ -91,8 +92,9 @@ function seatStatus(seat: SeatView, active: boolean) {
 export default function GameScreen() {
   const screen = useLayout();
   const st = useStage(screen);
-  const { animations, tap, sfx } = useSettings();
-  const { table, notice, me, config, connected, draw, discard, declare, drop, leave, chat, onEvent, refresh } = useSession();
+  const settings = useSettings();
+  const { animations, tap, sfx } = settings;
+  const { table, notice, me, config, connected, draw, discard, declare, drop, leave, seat, chat, onEvent, refresh } = useSession();
   const z = st.z;
   const cardW = z(POS.pileW);
   const deckTL = useMemo(() => ({ x: st.x(POS.deck.x), y: st.y(POS.deck.y) }), [st.x, st.y]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -117,6 +119,11 @@ export default function GameScreen() {
   const [discardingId, setDiscardingId] = useState<string | null>(null);
   const [declareOpen, setDeclareOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
+  // ☰ menu (slides in from the left) and the panels it opens
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [panel, setPanel] = useState<'settings' | 'info' | 'rules' | null>(null);
+  const [switchOpen, setSwitchOpen] = useState(false);
+  const [switchError, setSwitchError] = useState<string | null>(null);
   const [emoteOpen, setEmoteOpen] = useState(false);
   const [bubble, setBubble] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -134,19 +141,22 @@ export default function GameScreen() {
   const backState = useRef({ any: false, close: () => {} });
   useEffect(() => {
     backState.current = {
-      any: leaveOpen || dropOpen || declareOpen || emoteOpen || historyOpen,
-      close: () => { setLeaveOpen(false); setDropOpen(false); setDeclareOpen(false); setEmoteOpen(false); setHistoryOpen(false); },
+      any: leaveOpen || dropOpen || declareOpen || emoteOpen || historyOpen || menuOpen || !!panel || switchOpen,
+      close: () => { setLeaveOpen(false); setDropOpen(false); setDeclareOpen(false); setEmoteOpen(false); setHistoryOpen(false); setMenuOpen(false); setPanel(null); setSwitchOpen(false); },
     };
   });
   useEffect(() => {
     if (Platform.OS === 'web') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (backState.current.any) backState.current.close();
-      else setLeaveOpen(true);
+      else setMenuOpen(true);
       return true;
     });
     return () => sub.remove();
   }, []);
+  // which table this screen shows right now (read by timers that fire later)
+  const tableIdRef = useRef<string | null>(table?.id ?? null);
+  useEffect(() => { tableIdRef.current = table?.id ?? null; }, [table?.id]);
   const flash = useCallback((msg: string, ms = 2600) => { setToast(msg); later(ms, () => setToast((t) => (t === msg ? null : t))); }, [later]);
 
   const tl = useMemo(() => (deal ? dealTimeline(deal.size) : null), [deal]);
@@ -263,7 +273,13 @@ export default function GameScreen() {
     if (e.type === 'dropped' && e.seat !== you) flash(`${name(e.seat)} dropped (${e.points} pts)`);
     if (e.type === 'declared' && e.seat !== you) flash(e.valid ? `${name(e.seat)} declared!` : `${name(e.seat)} made a wrong show`);
     if (e.type === 'timeout' && e.seat === you) flash('Time’s up · a card was played for you');
-    if (e.type === 'ended') { tap('success'); later(1400, () => router.replace('/result')); }
+    // the WINNER badge shows on the table for a moment, then the results; only if you are
+    // still at that table (after Switch Table, the old table's end must not open its results)
+    if (e.type === 'ended') {
+      const endedId = tableIdRef.current;
+      tap('success');
+      later(3000, () => { if (endedId && tableIdRef.current === endedId) router.replace('/result'); });
+    }
   }), [onEvent, flash, later, tap, sfx, table?.seats, table?.you, animations, deckTL, openTL, cardW, st]);
 
   // remove finished flights
@@ -471,11 +487,22 @@ export default function GameScreen() {
     router.replace('/lobby');
   };
 
+  // Switch Table: leave this table and sit at another one of the same kind (never this one again)
+  const switchTable = async () => {
+    if (!table) return;
+    setSwitchOpen(false);
+    const { mode: m, size, entry, id } = table;
+    setSwitchError(null);
+    await leave();
+    const r = await seat(m, size, entry, id);
+    if (!r.ok) setSwitchError(r.error ?? 'Could not find another table.');
+  };
+
   if (!table) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.bgTable, alignItems: 'center', justifyContent: 'center', gap: 14 * st.k }}>
-        {notice ? null : <ActivityIndicator color={colors.gold} />}
-        <Text style={{ fontFamily: fonts.uiBold, fontSize: 14 * st.k, color: colors.textWhite, textAlign: 'center', maxWidth: 420 * st.k }}>{notice ?? (connected ? 'Finding a seat…' : 'Connecting…')}</Text>
+        {notice || switchError ? null : <ActivityIndicator color={colors.gold} />}
+        <Text style={{ fontFamily: fonts.uiBold, fontSize: 14 * st.k, color: colors.textWhite, textAlign: 'center', maxWidth: 420 * st.k }}>{switchError ?? notice ?? (connected ? 'Finding a seat…' : 'Connecting…')}</Text>
         <GameButton s={st.k} variant="outline" label="Back to lobby" width={180} onPress={() => router.replace('/lobby')} />
       </View>
     );
@@ -491,7 +518,7 @@ export default function GameScreen() {
   else if (dealing && tl && elapsed < RIFFLE_MS) status = 'Shuffling the deck…';
   else if (dealing && tl && elapsed < tl.jokerAt) status = table.size === 1 ? 'Dealing your 13 cards…' : `Dealing 13 cards to each of ${table.size} players…`;
   else if (dealing && tl && elapsed < tl.openLand + 600) status = `Wild joker is ${wildLabel}${table.wild && table.wild.rank !== 'JK' ? table.wild.suit : ''} · every ${wildLabel} is wild`;
-  else if (table.phase === 'ended') status = 'Deal over';
+  else if (table.phase === 'ended') status = table.result?.winnerIdx != null ? `${table.result.winnerIdx === table.you ? 'You win' : `${table.seats[table.result.winnerIdx]?.name ?? 'Player'} wins`} · results coming…` : 'Deal over';
   else if (mySeat?.status === 'out') status = 'You reached 101 points and are out · watching';
   else if (table.match?.between) status = table.match.kind === 'pool' || table.match.kind === 'deals' ? `Deal ${table.match.last?.deal ?? table.match.deal} over · next deal starting…` : `Game ${table.match.last?.deal ?? table.match.deal} over · next game starting…`;
   else if (out) status = 'You are out of this deal · watching';
@@ -532,14 +559,32 @@ export default function GameScreen() {
   };
   // drop costs less before you have drawn your first card
   const dropPts = mySeat && (mySeat as { drawn?: number }).drawn ? 40 : 20;
-  const info = `${table.size === 1 ? 'SOLO' : `${table.size} PLAYERS`} · ${table.pointValue ? `${table.pointValue}/POINT` : table.entry ? formatChips(table.entry) : 'FREE'}${table.jokerMode === 'closed' ? '\nCLOSED JOKER' : ''}`;
+  // the game just ended (or a deal of a match): who won, for the WINNER badge on the table
+  const winnerIdx = table.phase === 'ended' ? table.result?.winnerIdx ?? null : table.match?.between ? table.match.last?.winnerIdx ?? null : null;
+  const winnerAt = winnerIdx == null ? null : winnerIdx === table.you ? POS.me : opps.find((o) => o.seat.idx === winnerIdx)?.at ?? null;
+  // what leaving now costs, in chips (the server works out the exact amount)
+  const inMatch = !!table.match && mySeat?.status !== 'out';
+  const leaveCost = table.phase !== 'playing' || out ? 0
+    : !table.entry ? 0
+    : inMatch ? table.entry
+    : table.pointValue ? Math.min(table.entry, Math.round(dropPts * table.pointValue))
+    : table.entry;
+  const leaveText = table.phase === 'waiting' ? (table.entry ? `You can leave now. Your ${formatChips(table.entry)} chip entry is given back.` : 'You can leave this table now.')
+    : table.phase !== 'playing' ? 'You can leave this table now.'
+    : out ? 'You are already out of this deal. Leaving now costs nothing more.'
+    : !table.entry ? (inMatch ? 'Free table: you lose no chips, but you will be out of this match.' : 'Free table: leaving now counts as a drop but costs no chips.')
+    : inMatch ? `You will lose your entry of ${formatChips(table.entry)} chips and be out of this ${table.match?.kind === 'pool' ? 'Pool 101 game' : table.match?.kind === 'deals' ? 'Deals game' : 'match'}.`
+    : table.pointValue ? `You will lose up to ${formatChips(leaveCost)} chips if you leave now (${dropPts} drop points × ${table.pointValue}).`
+    : `You will lose up to ${formatChips(leaveCost)} chips if you leave now (it counts as a drop).`;
+  // Switch Table: only at open lobby tables with other players
+  const canSwitch = !table.privateCode && !table.official && table.size > 1 && table.phase !== 'ended';
 
   return (
     <View style={{ flex: 1, backgroundColor: C.room }}>
       <ClassicTable st={st} />
       <TopBar st={st} id={table.privateCode ? (table.official ? `LR-${table.privateCode}` : table.privateCode) : `#${table.id.slice(-8).toUpperCase()}`} mode={matchTitle} value={table.pointValue ? `Point value ${table.pointValue} · Min ${formatChips(table.entry)}` : table.entry ? `Value: ${formatChips(table.entry)}` : 'Free table'} />
-      <RoundBtn st={st} x={74} y={26} label="Menu: leave or drop" onPress={() => setLeaveOpen(true)}><Icons.Menu size={z(18)} color="#fff" /></RoundBtn>
-      <RoundBtn st={st} x={114} y={26} label="Table info" onPress={() => flash(`${mode} · ${info.replace('\n', ' · ')}${table.wild ? ` · wild ${wildLabel}` : ''}`, 3500)}><Icons.FileText size={z(17)} color="#fff" /></RoundBtn>
+      <RoundBtn st={st} x={74} y={26} label="Menu" onPress={() => { tap(); setMenuOpen(true); }}><Icons.Menu size={z(18)} color="#fff" /></RoundBtn>
+      <RoundBtn st={st} x={114} y={26} label="Table info" onPress={() => { tap(); setPanel('info'); }}><Icons.FileText size={z(17)} color="#fff" /></RoundBtn>
       <RoundBtn st={st} x={886} y={26} label="Refresh the table" onPress={() => { tap(); refresh(); }}><Icons.RefreshCw size={z(17)} color="#fff" /></RoundBtn>
       <RoundBtn st={st} x={886} y={150} size={32} label={hintOn ? 'Hide declare hint' : 'Show declare hint'} active={hintOn} onPress={() => { tap(); setHintOn((v) => !v); }}><Icons.Lightbulb size={z(16)} color="#fff" /></RoundBtn>
       <RoundBtn st={st} x={886} y={198} size={32} label="Quick chat" onPress={() => setEmoteOpen(true)}><Icons.MessageSquare size={z(16)} color="#fff" /></RoundBtn>
@@ -552,6 +597,12 @@ export default function GameScreen() {
             status={!seat.connected || seat.status === 'invalid' ? seatStatus(seat, active) : ''} turnSeconds={active && table.deadline ? config?.turnSeconds ?? 30 : undefined} />
         );
       })}
+
+      {winnerAt && winnerIdx != null && !dealing ? (
+        <Animated.View key={`win${winnerIdx}-${table.match?.deal ?? 0}`} entering={ZoomIn.springify().damping(12)} exiting={FadeOut} pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, zIndex: 60, elevation: 30 }}>
+          <WinnerBanner st={st} x={winnerAt.x} y={winnerAt.y} name={winnerIdx === table.you ? 'You' : table.seats[winnerIdx]?.name ?? 'Player'} />
+        </Animated.View>
+      ) : null}
 
       {/* status line between the players and the piles */}
       <View pointerEvents="none" accessibilityLiveRegion="polite" style={{ position: 'absolute', left: 0, right: 0, top: st.y(104), alignItems: 'center' }}>
@@ -689,6 +740,37 @@ export default function GameScreen() {
       ) : null}
       {flights.map((f) => <FlyCard key={f.id} f={f} w={cardW} />)}
 
+      {/* ☰ menu: slides in from the left */}
+      {menuOpen ? (
+        <View style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, zIndex: 200, elevation: 50 }}>
+          <Animated.View entering={FadeIn.duration(150)} exiting={FadeOut.duration(120)} style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.45)' }}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close the menu" onPress={() => setMenuOpen(false)} style={{ flex: 1 }} />
+          </Animated.View>
+          <Animated.View entering={SlideInLeft.duration(220)} exiting={SlideOutLeft.duration(160)} accessibilityViewIsModal
+            style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: z(220), backgroundColor: '#15121F', borderRightWidth: 1, borderColor: 'rgba(255,255,255,0.12)', paddingTop: z(14), paddingHorizontal: z(10), gap: z(6) }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: z(6), paddingLeft: z(6) }}>
+              <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(14), letterSpacing: 1, color: colors.goldBright }}>MENU</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close the menu" onPress={() => setMenuOpen(false)} hitSlop={10} style={{ padding: z(4) }}>
+                <Icons.X size={z(18)} color="#fff" />
+              </Pressable>
+            </View>
+            {([
+              { key: 'leave', label: 'Leave Table', Icon: Icons.LogOut, color: '#FF8A80', show: true, run: () => setLeaveOpen(true) },
+              { key: 'switch', label: 'Switch Table', Icon: Icons.Shuffle, color: '#fff', show: canSwitch, run: () => setSwitchOpen(true) },
+              { key: 'settings', label: 'Settings', Icon: Icons.Settings, color: '#fff', show: true, run: () => setPanel('settings') },
+              { key: 'info', label: 'Table Info', Icon: Icons.Info, color: '#fff', show: true, run: () => setPanel('info') },
+              { key: 'rules', label: 'How to Play', Icon: Icons.HelpCircle, color: '#fff', show: true, run: () => setPanel('rules') },
+            ]).filter((m) => m.show).map((m) => (
+              <Pressable key={m.key} accessibilityRole="button" accessibilityLabel={m.label} onPress={() => { tap(); setMenuOpen(false); m.run(); }}
+                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: z(10), height: z(40), paddingHorizontal: z(10), borderRadius: z(8), backgroundColor: pressed ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.05)' })}>
+                <m.Icon size={z(17)} color={m.color} />
+                <Text style={{ fontFamily: fonts.uiBold, fontSize: z(13.5), color: m.color }}>{m.label}</Text>
+              </Pressable>
+            ))}
+          </Animated.View>
+        </View>
+      ) : null}
+
       {toast ? (
         <Animated.View entering={FadeIn} pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: st.y(96), alignItems: 'center' }}>
           <Text style={{ overflow: 'hidden', paddingHorizontal: z(14), paddingVertical: z(6), borderRadius: z(14), backgroundColor: 'rgba(12,10,20,0.96)', fontFamily: fonts.uiBold, fontSize: z(12), color: colors.goldBright }}>{toast}</Text>
@@ -715,9 +797,8 @@ export default function GameScreen() {
       </AnimatedModal>
 
       <AnimatedModal visible={leaveOpen} title={table.phase === 'playing' ? 'EXIT GAME?' : 'LEAVE TABLE?'} onClose={() => setLeaveOpen(false)} width={440}>
-        <Text style={{ fontFamily: fonts.ui, fontSize: 13 * st.k, lineHeight: 19 * st.k, color: colors.text, marginBottom: 16 * st.k }}>
-          {table.phase === 'playing' && table.match && mySeat?.status !== 'out' ? `You will be out of this deal and the rest of the ${table.match.kind === 'pool' ? 'Pool 101 game' : table.match.kind === 'deals' ? `Deals game (${table.match.of} deals)` : `match (best of ${table.match.of})`}${table.entry ? ' and lose your entry' : ''}.`
-            : table.phase === 'playing' && !out ? `Leaving now counts as a drop (${table.pointValue ? `you pay ${dropPts} points × ${table.pointValue} = ${formatChips(Math.round(dropPts * table.pointValue))} chips` : table.entry ? 'you pay the drop points' : 'free table'}).` : 'You can leave this table now.'}
+        <Text style={{ fontFamily: fonts.uiBold, fontSize: 14 * st.k, lineHeight: 20 * st.k, color: leaveCost > 0 ? '#FF8A80' : colors.text, marginBottom: 16 * st.k }}>
+          {leaveText}
         </Text>
         <View style={{ flexDirection: 'row', gap: 12 * st.k }}>
           <GameButton s={st.k} variant="outline" label="Stay" style={{ flex: 1 }} onPress={() => setLeaveOpen(false)} />
@@ -726,6 +807,60 @@ export default function GameScreen() {
           ) : null}
           <GameButton s={st.k} variant="danger" label={table.phase === 'playing' ? 'Exit game' : 'Leave'} style={{ flex: 1 }} onPress={exit} />
         </View>
+      </AnimatedModal>
+
+      <AnimatedModal visible={switchOpen} title="SWITCH TABLE?" onClose={() => setSwitchOpen(false)} width={440}>
+        <Text style={{ fontFamily: fonts.uiBold, fontSize: 14 * st.k, lineHeight: 20 * st.k, color: leaveCost > 0 ? '#FF8A80' : colors.text, marginBottom: 8 * st.k }}>
+          {leaveText}
+        </Text>
+        <Text style={{ fontFamily: fonts.ui, fontSize: 13 * st.k, lineHeight: 19 * st.k, color: colors.text, marginBottom: 16 * st.k }}>
+          {`You then join another ${modeTitle} table for ${table.size} players${table.entry ? ` (${formatChips(table.entry)} chips entry)` : ''}.`}
+        </Text>
+        <View style={{ flexDirection: 'row', gap: 12 * st.k }}>
+          <GameButton s={st.k} variant="outline" label="Stay" style={{ flex: 1 }} onPress={() => setSwitchOpen(false)} />
+          <GameButton s={st.k} label="Switch table" style={{ flex: 1 }} onPress={switchTable} />
+        </View>
+      </AnimatedModal>
+
+      <AnimatedModal visible={panel === 'settings'} title="SETTINGS" onClose={() => setPanel(null)} width={420}>
+        <View style={{ gap: 10 * st.k }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 * st.k }}>
+            <Text style={{ width: 120 * st.k, fontFamily: fonts.uiBold, fontSize: 13 * st.k, color: colors.textWhite }}>Sound</Text>
+            <Slider value={settings.sound} onChange={(v) => settings.update({ sound: v })} label="Sound volume" s={st.k} />
+            <Text style={{ width: 34 * st.k, textAlign: 'right', fontFamily: fonts.uiBold, fontSize: 13 * st.k, color: colors.goldBright }}>{settings.sound}</Text>
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
+            <Text style={{ fontFamily: fonts.uiBold, fontSize: 13 * st.k, color: colors.textWhite }}>Vibration</Text>
+            <Toggle value={settings.haptics} onChange={(v) => settings.update({ haptics: v })} label="Vibration" s={st.k} />
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
+            <Text style={{ fontFamily: fonts.uiBold, fontSize: 13 * st.k, color: colors.textWhite }}>Card animations</Text>
+            <Toggle value={settings.animations} onChange={(v) => settings.update({ animations: v })} label="Card animations" s={st.k} />
+          </View>
+        </View>
+      </AnimatedModal>
+
+      <AnimatedModal visible={panel === 'info'} title="TABLE INFO" onClose={() => setPanel(null)} width={420}>
+        <View style={{ gap: 6 * st.k }}>
+          {([
+            ['Table', table.privateCode ? (table.official ? `LR-${table.privateCode}` : table.privateCode) : `#${table.id.slice(-8).toUpperCase()}`],
+            ['Game', matchTitle],
+            ['Players', `${table.seats.length} of ${table.size}`],
+            [table.pointValue ? 'Point value' : 'Entry', table.pointValue ? `${table.pointValue} per point · min ${formatChips(table.entry)} chips` : table.entry ? `${formatChips(table.entry)} chips` : 'Free'],
+            ['Joker', `${table.jokerMode === 'closed' ? 'Closed joker' : 'Open joker'}${table.wild && !(table.jokerLocked && table.phase === 'playing') ? ` · wild ${wildLabel}` : ''}`],
+            ['Drop', 'First drop 20 · middle drop 40 · wrong show 80 points'],
+            ['Turn time', `${config?.turnSeconds ?? 30} seconds`],
+          ] as const).map(([k, v]) => (
+            <View key={k} style={{ flexDirection: 'row', gap: 10 * st.k }}>
+              <Text style={{ width: 92 * st.k, fontFamily: fonts.ui, fontSize: 13 * st.k, color: colors.textMuted }}>{k}</Text>
+              <Text style={{ flex: 1, fontFamily: fonts.uiBold, fontSize: 13 * st.k, color: colors.textWhite }}>{v}</Text>
+            </View>
+          ))}
+        </View>
+      </AnimatedModal>
+
+      <AnimatedModal visible={panel === 'rules'} title="HOW TO PLAY" onClose={() => setPanel(null)}>
+        <HowToPlayContent s={st.k} />
       </AnimatedModal>
 
       <AnimatedModal visible={dropOpen} title="DROP THIS DEAL?" onClose={() => setDropOpen(false)} width={440}>

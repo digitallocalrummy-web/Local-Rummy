@@ -124,7 +124,8 @@ interface SessionValue {
   rename: (name: string) => Promise<void>;
   /** Save name / emoji / photo. Resolves with an error message, or null when saved. */
   saveProfile: (patch: ProfilePatch) => Promise<string | null>;
-  seat: (mode: ModeId, players: number, entry: number) => Promise<Ack>;
+  /** `avoid`: a table id not to be seated at again (Switch Table). */
+  seat: (mode: ModeId, players: number, entry: number, avoid?: string) => Promise<Ack>;
   createPrivate: (mode: ModeId, players: number, entry: number) => Promise<Ack>;
   joinPrivate: (code: string) => Promise<Ack>;
   startPrivate: (fillAi: boolean) => Promise<Ack>;
@@ -316,9 +317,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       try { setMe(await call<Me>('/api/me', { method: 'PATCH', body: patch })); return null; }
       catch (e) { return (e as Error).message || 'Could not save your profile.'; }
     },
-    seat: async (mode, players, entry) => {
+    seat: async (mode, players, entry, avoid) => {
       setTable(null); tableRef.current = null; setLastResult(null);
-      return emit('seat', { mode, players, entry });
+      return emit('seat', { mode, players, entry, ...(avoid ? { avoid } : {}) });
     },
     createPrivate: async (mode, players, entry) => {
       setTable(null); tableRef.current = null; setLastResult(null);
