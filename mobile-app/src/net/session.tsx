@@ -229,7 +229,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           if (t.chips != null) setMe((m) => (m ? { ...m, chips: t.chips! } : m));
           setTopupResult({ status: t.status, amount: t.amount ?? 0, chips: t.chips ?? 0 });
         });
-        s.on('table', (v: TableView) => { tableRef.current = v; setTable(v); setNotice(null); });
+        s.on('table', (v: TableView) => {
+          // a late update from a table you already left: ignore it (older servers still send these)
+          if (v.seats[v.you]?.status === 'left') { if (tableRef.current?.id === v.id) { tableRef.current = null; setTable(null); } return; }
+          tableRef.current = v; setTable(v); setNotice(null);
+        });
         // the organiser removed us, or cancelled / expired the table before it started
         s.on('removed', (m: { message: string }) => { tableRef.current = null; setTable(null); setNotice(m.message); });
         s.on('invites', (list: Invite[]) => setInvites(list));

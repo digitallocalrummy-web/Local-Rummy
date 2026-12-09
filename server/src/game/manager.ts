@@ -52,7 +52,8 @@ const hooks = {
       db.update(schema.codeTables).set({ status: 'playing', startedAt: new Date() }).where(eq(schema.codeTables.id, t.codeTableId)).catch(() => {});
     }
     if (!io) return;
-    for (const s of t.humans) if (s.playerId) io.to(playerRoom(s.playerId)).emit('table', t.view(s.idx));
+    // a player who left gets no more updates from this table (they may be at a new one already)
+    for (const s of t.humans) if (s.playerId && s.status !== 'left') io.to(playerRoom(s.playerId)).emit('table', t.view(s.idx));
   },
   onEvent(t: Table, e: TableEvent) {
     io?.to(room(t)).emit('event', e);

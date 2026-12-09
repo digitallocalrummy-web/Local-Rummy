@@ -548,12 +548,16 @@ export default function GameScreen() {
         onDrop={() => setDropOpen(true)}
         onSort={() => {
           tap(); setSelected([]);
-          // the loose cards are sorted into one group per suit (jokers together); your own groups stay
-          const looseCards = sortCards(loose.map((id) => byId.get(id)).filter(Boolean) as Card[]);
+          // finished melds (pure / sequence / set) stay as they are; every other card, including
+          // newly drawn ones and cards in earlier sort groups, is sorted again: one group per suit
+          // in rank order, jokers together at the end
+          const keep = segmentHand(userGroups, [], byId, wildRank).filter((g) => g.kind && g.kind !== 'invalid').map((g) => g.ids);
+          const kept = new Set(keep.flat());
+          const restCards = sortCards(order.filter((id) => byId.has(id) && !kept.has(id)).map((id) => byId.get(id)!) as Card[]);
           const bySuit = new Map<string, string[]>();
-          for (const c of looseCards) { const k = c.rank === 'JK' ? 'JK' : c.suit; bySuit.set(k, [...(bySuit.get(k) ?? []), c.id]); }
+          for (const c of restCards) { const k = c.rank === 'JK' ? 'JK' : c.suit; bySuit.set(k, [...(bySuit.get(k) ?? []), c.id]); }
           const suitGroups = [...bySuit.entries()].sort((a, b) => Number(a[0] === 'JK') - Number(b[0] === 'JK')).map(([, ids]) => ids);
-          if (suitGroups.length) setGroups([...userGroups, ...suitGroups]);
+          setGroups([...keep, ...suitGroups]);
         }}
         canGroup={selected.length >= 2}
         onGroup={() => { if (selected.length < 2) { flash('Tap 2 or more cards, then GROUP.'); return; } makeGroup(); }} />
