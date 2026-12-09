@@ -548,16 +548,13 @@ export default function GameScreen() {
         onDrop={() => setDropOpen(true)}
         onSort={() => {
           tap(); setSelected([]);
-          // finished melds (pure / sequence / set) stay as they are; every other card, including
-          // newly drawn ones and cards in earlier sort groups, is sorted again: one group per suit
-          // in rank order, jokers together at the end
-          const keep = segmentHand(userGroups, [], byId, wildRank).filter((g) => g.kind && g.kind !== 'invalid').map((g) => g.ids);
-          const kept = new Set(keep.flat());
-          const restCards = sortCards(order.filter((id) => byId.has(id) && !kept.has(id)).map((id) => byId.get(id)!) as Card[]);
+          // every card in the hand, new ones too, is sorted again: one group per suit in rank
+          // order, printed jokers together at the end (earlier groups are replaced, like other apps)
+          const restCards = sortCards(order.filter((id) => byId.has(id)).map((id) => byId.get(id)!) as Card[]);
           const bySuit = new Map<string, string[]>();
           for (const c of restCards) { const k = c.rank === 'JK' ? 'JK' : c.suit; bySuit.set(k, [...(bySuit.get(k) ?? []), c.id]); }
           const suitGroups = [...bySuit.entries()].sort((a, b) => Number(a[0] === 'JK') - Number(b[0] === 'JK')).map(([, ids]) => ids);
-          setGroups([...keep, ...suitGroups]);
+          setGroups(suitGroups);
         }}
         canGroup={selected.length >= 2}
         onGroup={() => { if (selected.length < 2) { flash('Tap 2 or more cards, then GROUP.'); return; } makeGroup(); }} />
