@@ -296,10 +296,10 @@ export function DiscardHistory({ st, recent, seats, onClose }: { st: Stage; rece
 
 // ---------------------------------------------------------------- bottom bar
 
-export function BottomBar({ st, modeName, value, chips, score, me, dropLabel, canDrop, onDrop, onSort, canGroup, onGroup }: {
+export function BottomBar({ st, modeName, value, chips, score, me, dropLabel, canDrop, onDrop, autoSort, onAutoSort, canGroup, onGroup }: {
   st: Stage; modeName: string; value: string; chips: string; score: string;
   me: { name: string; initials: string; color: string; avatar?: string | null; photo?: string | null; turnSeconds?: number };
-  dropLabel: string; canDrop: boolean; onDrop: () => void; onSort: () => void; canGroup: boolean; onGroup: () => void;
+  dropLabel: string; canDrop: boolean; onDrop: () => void; autoSort: boolean; onAutoSort: () => void; canGroup: boolean; onGroup: () => void;
 }) {
   const z = st.z;
   const pill = { height: z(30), borderRadius: z(4), backgroundColor: 'rgba(10,8,20,0.85)', flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'center' as const, gap: z(5) };
@@ -338,11 +338,14 @@ export function BottomBar({ st, modeName, value, chips, score, me, dropLabel, ca
           <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(11), lineHeight: z(13), color: '#FFE14D' }}>{dropLabel}</Text>
         </Pressable>
       </At>
-      {/* sort: all cards in one row, suits together */}
+      {/* auto sort: a tick box; while ticked the hand arranges itself into its best groups */}
       <At st={st} x={716} y={384} w={84} h={40}>
-        <Pressable onPress={onSort} accessibilityRole="button" accessibilityLabel="Sort: one row, suits together"
-          style={({ pressed }) => ({ flex: 1, borderRadius: z(2), backgroundColor: '#1E6FD9', borderWidth: 1, borderColor: '#6FA8FF', alignItems: 'center', justifyContent: 'center', transform: [{ scale: pressed ? 0.96 : 1 }] })}>
-          <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(13), color: '#fff' }}>SORT</Text>
+        <Pressable onPress={onAutoSort} accessibilityRole="checkbox" accessibilityLabel="Auto sort: arrange my cards into the best groups" accessibilityState={{ checked: autoSort }} aria-checked={autoSort}
+          style={({ pressed }) => ({ flex: 1, flexDirection: 'row', gap: z(5), paddingHorizontal: z(6), borderRadius: z(2), backgroundColor: '#1E6FD9', borderWidth: 1, borderColor: '#6FA8FF', alignItems: 'center', justifyContent: 'center', transform: [{ scale: pressed ? 0.96 : 1 }] })}>
+          <View style={{ width: z(17), height: z(17), borderRadius: z(3), backgroundColor: autoSort ? '#fff' : 'rgba(0,0,0,0.25)', borderWidth: z(1.5), borderColor: '#fff', alignItems: 'center', justifyContent: 'center' }}>
+            {autoSort ? <Check size={z(13)} color="#1E6FD9" strokeWidth={4} /> : null}
+          </View>
+          <Text style={{ fontFamily: fonts.uiHeavy, fontSize: z(11), lineHeight: z(12.5), color: '#fff' }}>{'AUTO\nSORT'}</Text>
         </Pressable>
       </At>
       {/* group: the picked cards become a group */}

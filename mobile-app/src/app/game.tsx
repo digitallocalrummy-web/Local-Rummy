@@ -14,7 +14,7 @@ import {
 } from '../game/Stage';
 import { WaitingRoom } from '../game/WaitingRoom';
 import { BottomBar, C, ClassicDeck, TossCard, ClassicOpen, ClassicSeat, ClassicTable, classicSeats, DiscardHistory, FinishSlot, GroupLabel, Icons, POS, RoundBtn, TopBar } from '../game/Classic';
-import { arrangedPoints, declareAdvice, groupInfo, segmentHand, type GroupKind } from '../game/hand';
+import { arrangedPoints, declareAdvice, groupInfo, segmentHand, smartGroups, type GroupKind } from '../game/hand';
 import { useLayout } from '../hooks/useLayout';
 import { initialsOf, useSession, type SeatView, type TableEvent, photoUri } from '../net/session';
 import { useSettings } from '../state/settings';
@@ -103,6 +103,13 @@ export default function GameScreen() {
   const [selected, setSelected] = useState<string[]>([]);
   // GROUP: the player's card groups (ids); null = one plain row
   const [groups, setGroups] = useState<string[][] | null>(null);
+  // AUTO SORT: while on, the hand is arranged into its best groups after the deal and every
+  // pick. It is on at the start of every deal; moving cards yourself switches it off for that deal.
+  const [dealGen, setDealGen] = useState(0);
+  const [autoOffGen, setAutoOffGen] = useState(-1);
+  const autoSort = autoOffGen !== dealGen;
+  // the card you just picked up (shows a NEW tag until your next pick or throw)
+  const [newId, setNewId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [hintOn, setHintOn] = useState(true);
   const [dropOpen, setDropOpen] = useState(false);
@@ -201,13 +208,17 @@ export default function GameScreen() {
       const base = d && fresh ? RIFFLE_MS - (t - d.at) : 0;
       const size = d?.size ?? 1;
       setEntering(Object.fromEntries(next.map((id, i) => [id, { from: deck, delay: Math.max(0, fresh ? base + (i * size + pos) * gap : 120 + i * 40) }])));
+      // a new deal: auto sort is on again and nothing is marked new
+      setDealGen((g) => g + 1);
+      setNewId(null);
     } else {
       next = [...kept, ...added.map((c) => c.id)];
       if (added.length) {
         const from = lastFrom.current === 'open' ? open : deck;
         setEntering((e) => ({ ...e, ...Object.fromEntries(added.map((c) => [c.id, { from, delay: 0 }])) }));
         // (the new card isn't pre-selected: you pick the card to throw, or several to group)
-      }
+        setNewId(added.length === 1 ? added[0].id : null);
+      } else setNewId(null);
     }
     orderRef.current = next;
     setOrder(next);
@@ -281,20 +292,29 @@ export default function GameScreen() {
   }, [deal?.at, opps.length]);
 
   const byId = useMemo(() => new Map((table?.hand ?? []).map((c) => [c.id, c])), [table?.hand]);
+  const wildRank = table?.wildRank ?? null;
+  // AUTO SORT: the best groups for the cards you hold (worked out again only when they change)
+  const serverKey = (table?.hand ?? []).map((c) => c.id).sort().join(',');
+  const autoGroups = useMemo(() => {
+    const cards = table?.hand ?? [];
+    return autoSort && !dealing && cards.length >= 13 ? smartGroups(cards, wildRank) : null;
+    // depends on which cards you hold, not on each table update
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoSort, serverKey, wildRank, dealing]);
   // groups that still match the hand: thrown cards drop out, new cards form their own group at the end
   // `groups` holds only the groups the player made; every other card is "loose" and sits,
   // in your order, as the last block on the right
   const userGroups = useMemo(() => {
-    if (!groups) return [] as string[][];
+    const src = autoGroups ?? groups;
+    if (!src) return [] as string[][];
     const have = new Set(order.filter((id) => byId.has(id)));
-    return groups.map((x) => x.filter((id) => have.has(id))).filter((x) => x.length);
-  }, [groups, order, byId]);
+    return src.map((x) => x.filter((id) => have.has(id))).filter((x) => x.length);
+  }, [autoGroups, groups, order, byId]);
   const loose = useMemo(() => {
     const placed = new Set(userGroups.flat());
     return order.filter((id) => byId.has(id) && !placed.has(id));
   }, [userGroups, order, byId]);
   const liveGroups = useMemo(() => (userGroups.length ? (loose.length ? [...userGroups, loose] : userGroups) : null), [userGroups, loose]);
-  const wildRank = table?.wildRank ?? null;
   // blocks under the hand: your groups, or (plain row) any neighbouring cards that make a meld
   const segments = useMemo(() => segmentHand(liveGroups, order.filter((id) => byId.has(id)), byId, wildRank), [liveGroups, order, byId, wildRank]);
   const layout = useMemo(() => {
@@ -334,7 +354,9 @@ export default function GameScreen() {
   const groupLabels = useMemo(() => (!liveGroups ? [] : layout.blocks).map((b) => {
     const info = groupInfo(b.ids.map((id) => byId.get(id)).filter(Boolean) as Card[], wildRank);
     const ok = info.kind !== 'invalid';
-    return { ...b, ok, text: ok ? (info.kind === 'pure' ? 'Pure Sequence' : info.kind === 'impure' ? 'Sequence' : 'Set') : '', points: info.points };
+    // not a meld yet: its points, as "Invalid (18)" (or just "18" under two cards; one card shows only ✗)
+    const bad = b.ids.length >= 3 ? `Invalid (${info.points})` : b.ids.length === 2 ? String(info.points) : '';
+    return { ...b, ok, text: ok ? (info.kind === 'pure' ? 'Pure Sequence' : info.kind === 'impure' ? 'Sequence' : 'Set') : bad, points: info.points };
   }), [layout.blocks, liveGroups, byId, wildRank]);
 
   const myTurn = !!table && table.turn === table.you && table.phase === 'playing';
@@ -376,6 +398,13 @@ export default function GameScreen() {
     setSelected((sel) => (sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]));
   }, [tap]);
 
+  // moving cards yourself switches AUTO SORT off for this deal (your arrangement stays)
+  const autoOff = useCallback(() => {
+    if (!autoSort) return;
+    setAutoOffGen(dealGen);
+    flash('Auto sort is off · tick AUTO SORT to arrange your cards again', 3500);
+  }, [autoSort, dealGen, flash]);
+
   const onDrop = useCallback((id: string, finalX: number) => {
     const { ids, pos } = layout;
     const from = ids.indexOf(id);
@@ -387,6 +416,7 @@ export default function GameScreen() {
     const target = ids[to];
     const after = finalX > pos[to].x;
     tap('light');
+    autoOff();
     if (userGroups.length) {
       const next = userGroups.map((g) => g.filter((x) => x !== id));
       const gi = next.findIndex((g) => g.includes(target));
@@ -406,7 +436,7 @@ export default function GameScreen() {
       next.splice(t + (after ? 1 : 0), 0, id);
       return next;
     });
-  }, [layout, tap, userGroups]);
+  }, [layout, tap, userGroups, autoOff]);
 
   const doDraw = useCallback(async (from: 'deck' | 'open') => {
     if (!canDraw) return;
@@ -498,6 +528,7 @@ export default function GameScreen() {
     // new group goes after your other groups, before the loose cards
     setGroups([...rest, picked]);
     setSelected([]);
+    autoOff();
   };
   // drop costs less before you have drawn your first card
   const dropPts = mySeat && (mySeat as { drawn?: number }).drawn ? 40 : 20;
@@ -546,15 +577,17 @@ export default function GameScreen() {
         me={{ name: meName, initials: meCode, color: me?.color ?? '#1F6B4A', avatar: me?.avatar ?? null, photo: photoUri(me?.photoUrl), turnSeconds: myTurn && table.deadline && !dealing ? config?.turnSeconds ?? 30 : undefined }}
         dropLabel={table.entry ? `${dropPts} pts` : `${dropPts} pts`} canDrop={table.phase === 'playing' && !out && table.size > 1 && !dealing}
         onDrop={() => setDropOpen(true)}
-        onSort={() => {
-          tap(); setSelected([]);
-          // every card in the hand, new ones too, is sorted again: one group per suit in rank
-          // order, printed jokers together at the end (earlier groups are replaced, like other apps)
-          const restCards = sortCards(order.filter((id) => byId.has(id)).map((id) => byId.get(id)!) as Card[]);
-          const bySuit = new Map<string, string[]>();
-          for (const c of restCards) { const k = c.rank === 'JK' ? 'JK' : c.suit; bySuit.set(k, [...(bySuit.get(k) ?? []), c.id]); }
-          const suitGroups = [...bySuit.entries()].sort((a, b) => Number(a[0] === 'JK') - Number(b[0] === 'JK')).map(([, ids]) => ids);
-          setGroups(suitGroups);
+        autoSort={autoSort}
+        onAutoSort={() => {
+          tap();
+          if (autoSort) {
+            // switching off keeps the cards where they are now
+            setGroups(userGroups.length ? userGroups : null);
+            setAutoOffGen(dealGen);
+          } else {
+            setSelected([]);
+            setAutoOffGen(-1);
+          }
         }}
         canGroup={selected.length >= 2}
         onGroup={() => { if (selected.length < 2) { flash('Tap 2 or more cards, then GROUP.'); return; } makeGroup(); }} />
@@ -579,6 +612,7 @@ export default function GameScreen() {
           lift={z(16)}
           selected={selected.includes(card.id)}
           wild={isWild(card)}
+          tag={newId === card.id && !dealing ? 'NEW' : undefined}
           from={entering[card.id]?.from}
           delay={entering[card.id]?.delay}
           discardTo={openTL}
@@ -657,7 +691,7 @@ export default function GameScreen() {
 
       {toast ? (
         <Animated.View entering={FadeIn} pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: st.y(96), alignItems: 'center' }}>
-          <Text style={{ overflow: 'hidden', paddingHorizontal: z(14), paddingVertical: z(6), borderRadius: z(14), backgroundColor: 'rgba(0,0,0,0.75)', fontFamily: fonts.uiBold, fontSize: z(12), color: colors.goldBright }}>{toast}</Text>
+          <Text style={{ overflow: 'hidden', paddingHorizontal: z(14), paddingVertical: z(6), borderRadius: z(14), backgroundColor: 'rgba(12,10,20,0.96)', fontFamily: fonts.uiBold, fontSize: z(12), color: colors.goldBright }}>{toast}</Text>
         </Animated.View>
       ) : null}
 

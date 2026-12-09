@@ -1,5 +1,5 @@
 import { memo, useEffect } from 'react';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { GestureDetector, useCompetingGestures, usePanGesture, useTapGesture } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
@@ -27,6 +27,8 @@ interface Props {
   selected: boolean;
   /** Card has the wild joker's rank: shows the WILD tag. */
   wild?: boolean;
+  /** Small tag over the card (NEW for the card you just picked up). */
+  tag?: string;
   /** Where the card enters from (deck or open pile) and after what delay. */
   from?: Point;
   delay?: number;
@@ -169,6 +171,11 @@ export const HandCard = memo(function HandCard(props: Props) {
           wild={props.wild}
           style={selected ? styles.lifted : undefined}
         />
+        {props.tag ? (
+          <View pointerEvents="none" style={[styles.tag, { top: -width * 0.16, minWidth: width * 0.62, paddingHorizontal: width * 0.06, borderRadius: width * 0.08 }]}>
+            <Text style={[styles.tagText, { fontSize: Math.max(8, width * 0.16) }]}>{props.tag}</Text>
+          </View>
+        ) : null}
       </Animated.View>
     </GestureDetector>
   );
@@ -176,6 +183,8 @@ export const HandCard = memo(function HandCard(props: Props) {
 
 const styles = StyleSheet.create({
   slot: { position: 'absolute', left: 0, top: 0 },
+  tag: { position: 'absolute', left: 0, alignItems: 'center', backgroundColor: '#FFE14D', borderWidth: 1, borderColor: '#B8860B' },
+  tagText: { fontWeight: '900', color: '#7A2E00', letterSpacing: 0.5 },
   lifted: {
     shadowColor: '#F5C542',
     shadowOpacity: 0.7,
