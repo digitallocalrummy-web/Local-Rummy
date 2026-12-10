@@ -1,0 +1,90 @@
+# Builds the Local Rummy Android APK on GitHub's computers (free), signed with the same key
+# that Expo keeps for this app, so players can install it over the old app.
+#
+# Run it: GitHub → Actions → "Build APK" → "Run workflow".
+# When it is done, the APK is under "Artifacts" at the bottom of the run page.
+#
+# Needs two repository secrets (Settings → Secrets and variables → Actions):
+#   EXPO_TOKEN            an access token from expo.dev (Account settings → Access tokens)
+#   GOOGLE_SERVICES_JSON  the full text of google-services.json (for notifications)
+name: Build APK
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Check the secrets are set
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          GSJ: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          missing=0
+          if [ -z "$EXPO_TOKEN" ]; then echo "::error::Secret EXPO_TOKEN is missing (Settings → Secrets and variables → Actions)"; missing=1; fi
+          if [ -z "$GSJ" ]; then echo "::error::Secret GOOGLE_SERVICES_JSON is missing (Settings → Secrets and variables → Actions)"; missing=1; fi
+          exit $missing
+
+      - uses: actions/checkout@v4
+
+      - name: Free disk space for the Android build
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/ndk/2* || true
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install packages
+        run: pnpm install --frozen-lockfile
+
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Add google-services.json
+        working-directory: mobile-app
+        env:
+          GSJ: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          printf '%s' "$GSJ" > google-services.json
+          node -e "JSON.parse(require('fs').readFileSync('google-services.json','utf8')); console.log('google-services.json OK')"
+
+      - name: Build the APK (signed with the app's key from Expo)
+        working-directory: mobile-app
+        env:
+          GOOGLE_SERVICES_JSON: ./google-services.json
+          GRADLE_OPTS: -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g" -Dorg.gradle.daemon=false
+        run: eas build --platform android --profile apk --local --non-interactive --output "$GITHUB_WORKSPACE/local-rummy.apk"
+
+      - name: Remove google-services.json
+        if: always()
+        run: rm -f mobile-app/google-services.json
+
+      - name: Name the APK with the date
+        run: |
+          ls -la local-rummy.apk
+          echo "STAMP=$(TZ=Asia/Kolkata date +%Y-%m-%d-%H%M)" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: local-rummy-apk-${{ env.STAMP }}
+          path: local-rummy.apk
+          retention-days: 14
+          compression-level: 0
