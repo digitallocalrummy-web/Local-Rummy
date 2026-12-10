@@ -55,6 +55,12 @@
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "7e0a9429-ccd8-4c4b-8cbc-f28cdebcba84"
+      }
+    },
+    "owner": "localrummy"
   }
 }
