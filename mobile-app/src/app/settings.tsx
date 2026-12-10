@@ -46,6 +46,10 @@ export default function SettingsScreen() {
               <Text style={[label, { width: 34 * s, textAlign: 'right', color: colors.goldBright }]}>{st.sound}</Text>
             </View>
             <View style={[styles.row, { justifyContent: 'space-between', minHeight: 44 }]}>
+              <Text style={label}>Background music</Text>
+              <Toggle value={st.music} onChange={(v) => st.update({ music: v })} label="Background music" s={s} />
+            </View>
+            <View style={[styles.row, { justifyContent: 'space-between', minHeight: 44 }]}>
               <Text style={label}>Haptic feedback</Text>
               <Toggle value={st.haptics} onChange={(v) => st.update({ haptics: v })} label="Haptic feedback" s={s} />
             </View>

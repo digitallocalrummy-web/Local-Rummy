@@ -1,10 +1,14 @@
 import * as Haptics from 'expo-haptics';
+import { Platform } from 'react-native';
+import * as SecureStore from 'expo-secure-store';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { playSfx, preloadSounds, type Sfx } from './sound';
 import { cardBackThemes, tableThemes, type CardBackTheme, type TableTheme } from '../theme';
 
 export interface Settings {
   sound: number;
+  /** Soft background music at the table. */
+  music: boolean;
   haptics: boolean;
   animations: boolean;
   tableTheme: string;
@@ -26,11 +30,19 @@ const SettingsContext = createContext<SettingsContextValue | null>(null);
 export function SettingsProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings>({
     sound: 80,
+    music: true,
     haptics: true,
     animations: true,
     tableTheme: 'emerald',
     cardBack: 'gold',
   });
+
+  const [loaded, setLoaded] = useState(false);
+  // remember the player's choices on this phone
+  useEffect(() => {
+    readSaved().then((saved) => { if (saved) setSettings((s) => ({ ...s, ...saved })); }).finally(() => setLoaded(true));
+  }, []);
+  useEffect(() => { if (loaded) writeSaved(settings); }, [settings, loaded]);
 
   const update = useCallback((patch: Partial<Settings>) => setSettings((s) => ({ ...s, ...patch })), []);
 
@@ -64,6 +76,24 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   );
 
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;
+}
+
+const SETTINGS_KEY = 'lr_settings';
+
+async function readSaved(): Promise<Partial<Settings> | null> {
+  try {
+    const raw = Platform.OS === 'web' ? localStorage.getItem(SETTINGS_KEY) : await SecureStore.getItemAsync(SETTINGS_KEY);
+    const v = raw ? JSON.parse(raw) : null;
+    return v && typeof v === 'object' ? v : null;
+  } catch { return null; }
+}
+
+function writeSaved(s: Settings) {
+  try {
+    const raw = JSON.stringify(s);
+    if (Platform.OS === 'web') localStorage.setItem(SETTINGS_KEY, raw);
+    else SecureStore.setItemAsync(SETTINGS_KEY, raw).catch(() => {});
+  } catch { /* ignore */ }
 }
 
 export function useSettings() {

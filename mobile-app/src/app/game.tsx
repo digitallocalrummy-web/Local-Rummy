@@ -19,6 +19,7 @@ import { arrangedPoints, declareAdvice, groupInfo, segmentHand, smartGroups, typ
 import { useLayout } from '../hooks/useLayout';
 import { initialsOf, useSession, type SeatView, type TableEvent, photoUri } from '../net/session';
 import { useSettings } from '../state/settings';
+import { setMusic } from '../state/sound';
 import { colors, fonts } from '../theme';
 import type { Card } from '../types';
 
@@ -157,6 +158,9 @@ export default function GameScreen() {
   // which table this screen shows right now (read by timers that fire later)
   const tableIdRef = useRef<string | null>(table?.id ?? null);
   useEffect(() => { tableIdRef.current = table?.id ?? null; }, [table?.id]);
+  // soft table music while this screen is open (Settings → Music)
+  useEffect(() => { setMusic(settings.music); }, [settings.music]);
+  useEffect(() => () => setMusic(false), []);
   const flash = useCallback((msg: string, ms = 2600) => { setToast(msg); later(ms, () => setToast((t) => (t === msg ? null : t))); }, [later]);
 
   const tl = useMemo(() => (deal ? dealTimeline(deal.size) : null), [deal]);
@@ -258,7 +262,7 @@ export default function GameScreen() {
         for (let n = 0; n < tlx.total; n += 1) later(RIFFLE_MS + n * tlx.gap, () => sfx('deal'));
       }
     }
-    if (e.type === 'drew' && e.seat !== you) sfx('card');
+    if (e.type === 'drew' && e.seat !== you) sfx('pick');
     if (e.type === 'discarded') sfx('card');
     if (e.type === 'drew' && e.seat !== you && animations) {
       const to = seatRef.current(e.seat);
@@ -462,7 +466,7 @@ export default function GameScreen() {
     const r = await draw(from);
     setBusy(false);
     if (!r.ok) flash(r.error ?? 'Could not draw');
-    else sfx('card');
+    else sfx('pick');
   }, [canDraw, draw, flash, tap, sfx]);
 
   const onDiscarded = useCallback(async (id: string) => {
@@ -828,6 +832,10 @@ export default function GameScreen() {
             <Text style={{ width: 120 * st.k, fontFamily: fonts.uiBold, fontSize: 13 * st.k, color: colors.textWhite }}>Sound</Text>
             <Slider value={settings.sound} onChange={(v) => settings.update({ sound: v })} label="Sound volume" s={st.k} />
             <Text style={{ width: 34 * st.k, textAlign: 'right', fontFamily: fonts.uiBold, fontSize: 13 * st.k, color: colors.goldBright }}>{settings.sound}</Text>
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
+            <Text style={{ fontFamily: fonts.uiBold, fontSize: 13 * st.k, color: colors.textWhite }}>Background music</Text>
+            <Toggle value={settings.music} onChange={(v) => settings.update({ music: v })} label="Background music" s={st.k} />
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
             <Text style={{ fontFamily: fonts.uiBold, fontSize: 13 * st.k, color: colors.textWhite }}>Vibration</Text>

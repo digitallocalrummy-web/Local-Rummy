@@ -27,6 +27,7 @@ export function Toggle({ value, onChange, label, s }: { value: boolean; onChange
       accessibilityRole="switch"
       accessibilityLabel={label}
       accessibilityState={{ checked: value }}
+      aria-checked={value}
       onPress={() => onChange(!value)}
       hitSlop={10}
       style={{ width: w, height: h, borderRadius: h / 2, backgroundColor: 'rgba(255,255,255,0.18)', justifyContent: 'center', overflow: 'hidden' }}
