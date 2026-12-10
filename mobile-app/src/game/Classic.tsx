@@ -234,7 +234,7 @@ export function FinishSlot({ st, can, onPress, hint }: { st: Stage; can: boolean
   const W = POS.pileW;
   return (
     <At st={st} x={POS.finish.x} y={POS.finish.y} w={W} h={W * 1.45}>
-      <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel="Finish slot: select a card, then tap here to declare"
+      <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel="Finish slot: drag a card here, or select a card and tap here, to declare"
         style={({ pressed }) => ({ flex: 1, borderRadius: z(7), backgroundColor: hint?.ok && can ? 'rgba(63,203,94,0.28)' : 'rgba(0,0,0,0.16)', borderWidth: 1, borderColor: hint?.ok && can ? '#7CF29A' : 'rgba(255,255,255,0.10)', alignItems: 'center', justifyContent: 'center', transform: [{ scale: pressed ? 0.96 : 1 }] })}>
         <Text style={{ fontFamily: fonts.uiBold, fontSize: z(10), lineHeight: z(13), textAlign: 'center', color: 'rgba(255,255,255,0.45)' }}>FINISH{'\n'}SLOT</Text>
       </Pressable>

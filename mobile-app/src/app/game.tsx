@@ -99,6 +99,7 @@ export default function GameScreen() {
   const z = st.z;
   const cardW = z(POS.pileW);
   const deckTL = useMemo(() => ({ x: st.x(POS.deck.x), y: st.y(POS.deck.y) }), [st.x, st.y]); // eslint-disable-line react-hooks/exhaustive-deps
+  const finishRect = useMemo(() => ({ x: st.x(POS.finish.x), y: st.y(POS.finish.y), w: z(POS.pileW), h: z(POS.pileW * 1.45) }), [st.x, st.y, z]); // eslint-disable-line react-hooks/exhaustive-deps
   const openTL = useMemo(() => ({ x: st.x(POS.open.x), y: st.y(POS.open.y) }), [st.x, st.y, z]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // the player's own arrangement of their cards; the server only knows which cards they hold
@@ -476,6 +477,14 @@ export default function GameScreen() {
     if (!r.ok) flash(r.error ?? 'Could not discard');
   }, [discard, flash]);
 
+  // a card dragged onto the Finish slot: pick it as the card to throw and ask to declare
+  const onFinishDrop = useCallback((id: string) => {
+    if (!table?.canDiscard || busy) { flash(table?.turn === table?.you ? 'Draw a card first, then finish.' : 'Wait for your turn to finish.'); return; }
+    tap('medium');
+    setSelected([id]);
+    setDeclareOpen(true);
+  }, [table?.canDiscard, table?.turn, table?.you, busy, flash, tap]);
+
   const doDeclare = async () => {
     setDeclareOpen(false);
     if (selected.length !== 1) { flash('Select the one card you want to throw, then Declare.'); return; }
@@ -522,7 +531,7 @@ export default function GameScreen() {
   else if (dealing && tl && elapsed < RIFFLE_MS) status = 'Shuffling the deck…';
   else if (dealing && tl && elapsed < tl.jokerAt) status = table.size === 1 ? 'Dealing your 13 cards…' : `Dealing 13 cards to each of ${table.size} players…`;
   else if (dealing && tl && elapsed < tl.openLand + 600) status = `Wild joker is ${wildLabel}${table.wild && table.wild.rank !== 'JK' ? table.wild.suit : ''} · every ${wildLabel} is wild`;
-  else if (table.phase === 'ended') status = table.result?.winnerIdx != null ? `${table.result.winnerIdx === table.you ? 'You win' : `${table.seats[table.result.winnerIdx]?.name ?? 'Player'} wins`} · results coming…` : 'Deal over';
+  else if (table.phase === 'ended') status = table.result?.winnerIdx != null ? `${table.result.winnerIdx === table.you ? 'You win' : `${table.seats[table.result.winnerIdx]?.name ?? 'Player'} won the game`} · results coming…` : 'Deal over';
   else if (mySeat?.status === 'out') status = 'You reached 101 points and are out · watching';
   else if (table.match?.between) status = table.match.kind === 'pool' || table.match.kind === 'deals' ? `Deal ${table.match.last?.deal ?? table.match.deal} over · next deal starting…` : `Game ${table.match.last?.deal ?? table.match.deal} over · next game starting…`;
   else if (out) status = 'You are out of this deal · watching';
@@ -676,6 +685,8 @@ export default function GameScreen() {
           animate={animations}
           onTap={toggleSelect}
           onDrop={onDrop}
+          finishTo={finishRect}
+          onFinish={onFinishDrop}
           onDiscarded={onDiscarded}
         />
       ))}

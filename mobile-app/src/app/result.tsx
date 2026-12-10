@@ -98,12 +98,24 @@ export default function Result() {
     { label: 'Your points', value: String(mine?.points ?? '—') },
     { label: 'Balance', value: formatChips(me?.chips ?? 0) },
   ];
-  const title = !result ? 'DEAL OVER' : result.reason === 'cancelled' ? 'DEAL CANCELLED' : won ? (t?.size === 1 ? 'HAND COMPLETE' : result.match ? 'YOU WIN THE MATCH' : 'YOU WIN') : 'DEAL OVER';
+  // why the game ended, in words (a wrong show also ends the game as "others dropped" on the server)
+  const endWhy = (iWon: boolean) => {
+    if (!result) return '';
+    if (result.reason === 'declared') return 'VALID DECLARATION';
+    if (result.reason === 'others_left') return iWon ? 'ALL OTHERS LEFT' : 'YOU LEFT THE GAME';
+    const bad = result.seats.find((r) => r.status === 'invalid');
+    if (bad) return bad.idx === you ? 'YOU MADE A WRONG SHOW' : `${bad.name.toUpperCase()} MADE A WRONG SHOW`;
+    if (result.reason === 'others_dropped') return iWon ? 'ALL OTHERS DROPPED' : mine?.status === 'dropped' ? 'YOU DROPPED' : 'OTHERS DROPPED';
+    return '';
+  };
+  const winnerName = result?.seats.find((r) => r.won)?.name ?? (result?.winnerIdx != null ? t?.seats[result.winnerIdx]?.name : undefined);
+  const title = !result ? 'DEAL OVER' : result.reason === 'cancelled' ? 'DEAL CANCELLED' : won ? (t?.size === 1 ? 'HAND COMPLETE' : result.match ? 'YOU WIN THE MATCH' : 'YOU WIN')
+    : winnerName ? `${winnerName.toUpperCase()} ${result.match ? 'WON THE MATCH' : 'WON THE GAME'}` : 'DEAL OVER';
   const sub = !result ? '' : result.reason === 'cancelled' ? 'ENDED BY LOCAL RUMMY · ENTRIES REFUNDED'
     : result.match?.kind === 'pool' ? `POOL 101 · ${won ? 'YOU ARE' : `${result.seats.find((r) => r.won)?.name?.toUpperCase() ?? 'NOBODY'} IS`} THE LAST PLAYER LEFT · ${result.match.played} DEALS`
     : result.match?.kind === 'deals' ? `DEALS · ${won ? 'YOU' : result.seats.find((r) => r.won)?.name?.toUpperCase() ?? 'NOBODY'} WON WITH ${formatChips(result.match.chips?.[result.winnerIdx ?? -1] ?? 0)} CHIPS AFTER ${result.match.played} DEALS`
     : result.match ? `BEST OF ${result.match.of} · ${won ? 'YOU' : result.seats.find((r) => r.won)?.name?.toUpperCase() ?? 'NOBODY'} WON ${result.match.wins[result.winnerIdx ?? -1] ?? 0} OF ${result.match.played} GAMES`
-    : `${won ? (result.reason === 'others_dropped' ? 'ALL OTHERS DROPPED' : result.reason === 'others_left' ? 'ALL OTHERS LEFT' : 'VALID DECLARATION') : `${result.seats.find((r) => r.won)?.name?.toUpperCase() ?? 'NOBODY'} WON`} · ${t ? MODE_LABEL[t.mode] : ''}`;
+    : `${won ? endWhy(true) : endWhy(false)} · ${t ? MODE_LABEL[t.mode] : ''}`;
   const animations = anim && won;
   const crown = useSharedValue(0);
   const shine = useSharedValue(0.4);
@@ -155,7 +167,8 @@ export default function Result() {
           <Animated.Text
             entering={FadeIn.delay(150).duration(400)}
             accessibilityRole="header"
-            style={[{ fontFamily: fonts.display, fontSize: 40 * s, letterSpacing: 6 * s, color: '#F2D27E', textShadowColor: 'rgba(242,210,126,0.45)', textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 26 }, titleGlow]}
+            numberOfLines={1}
+            style={[{ fontFamily: fonts.display, fontSize: Math.max(22, 40 * Math.min(1, 17 / title.length)) * s, letterSpacing: (title.length > 17 ? 3 : 6) * s, textAlign: 'center', color: '#F2D27E', textShadowColor: 'rgba(242,210,126,0.45)', textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 26 }, titleGlow]}
           >
             {title}
           </Animated.Text>

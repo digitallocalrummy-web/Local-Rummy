@@ -41,6 +41,9 @@ interface Props {
   animate: boolean;
   onTap: (id: string) => void;
   onDrop: (id: string, finalX: number, finalY: number) => void;
+  /** The Finish slot on the table (screen units). Dropping a card on it starts a show with that card. */
+  finishTo?: { x: number; y: number; w: number; h: number };
+  onFinish?: (id: string) => void;
   onDiscarded: (id: string) => void;
 }
 
@@ -101,6 +104,15 @@ export const HandCard = memo(function HandCard(props: Props) {
 
   const tapCb = (id: string) => props.onTap(id);
   const dropCb = (id: string, fx: number, fy: number) => props.onDrop(id, fx, fy);
+  const finishCb = (id: string) => props.onFinish?.(id);
+  const fin = props.finishTo;
+  // card's centre over the open pile (same size as the Finish slot) also throws it
+  const overPile = (cx: number, cy: number) => {
+    'worklet';
+    if (!fin) return false;
+    const m = width * 0.35;
+    return cx > discardTo.x - m && cx < discardTo.x + fin.w + m && cy > discardTo.y - m && cy < discardTo.y + fin.h + m;
+  };
 
   const tap = useTapGesture({
     onActivate: () => {
@@ -126,7 +138,16 @@ export const HandCard = memo(function HandCard(props: Props) {
       'worklet';
       dragging.value = 0;
       const pulledUp = -e.translationY > width * 1.2;
-      if (pulledUp && canDiscard) {
+      // card's centre over the Finish slot (a little margin so it is easy to hit) → show with this card
+      const cx = tx.value + width / 2;
+      const cy = ty.value + width * 0.725;
+      const m = width * 0.35;
+      const onFinish = !!fin && cx > fin.x - m && cx < fin.x + fin.w + m && cy > fin.y - m && cy < fin.y + fin.h + m;
+      if (onFinish) {
+        scheduleOnRN(finishCb, card.id);
+        ty.value = withSpring(y - lift, motion.card);
+        tx.value = withSpring(x, motion.card);
+      } else if ((pulledUp || overPile(cx, cy)) && canDiscard) {
         gone.value = 1;
         tx.value = withTiming(discardTo.x, { duration: 240, easing: Easing.out(Easing.cubic) });
         ty.value = withTiming(discardTo.y, { duration: 240, easing: Easing.out(Easing.cubic) }, (done) => {
