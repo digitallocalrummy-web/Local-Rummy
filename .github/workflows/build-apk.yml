@@ -60,24 +60,24 @@ jobs:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
 
+      # kept outside the project: the build copies only files saved in git, and this one is not
       - name: Add google-services.json
-        working-directory: mobile-app
         env:
           GSJ: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          printf '%s' "$GSJ" > google-services.json
-          node -e "JSON.parse(require('fs').readFileSync('google-services.json','utf8')); console.log('google-services.json OK')"
+          printf '%s' "$GSJ" > "$RUNNER_TEMP/google-services.json"
+          node -e "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')); console.log('google-services.json OK')" "$RUNNER_TEMP/google-services.json"
 
       - name: Build the APK (signed with the app's key from Expo)
         working-directory: mobile-app
         env:
-          GOOGLE_SERVICES_JSON: ./google-services.json
+          GOOGLE_SERVICES_JSON: ${{ runner.temp }}/google-services.json
           GRADLE_OPTS: -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g" -Dorg.gradle.daemon=false
         run: eas build --platform android --profile apk --local --non-interactive --output "$GITHUB_WORKSPACE/local-rummy.apk"
 
       - name: Remove google-services.json
         if: always()
-        run: rm -f mobile-app/google-services.json
+        run: rm -f "$RUNNER_TEMP/google-services.json"
 
       - name: Name the APK with the date
         run: |
